@@ -2,6 +2,7 @@ package sharing
 
 import (
 	"context"
+	"crypto/sha256"
 	"encoding/base64"
 	"encoding/json"
 	"errors"
@@ -387,6 +388,24 @@ func (s *Service) cachedFile(path string) (fileEntry, bool) {
 		return fileEntry{}, false
 	}
 	return fe, true
+}
+
+// Seed keeps the hashes of a file whose bytes were checked against them, as a
+// finished Download's are, so Sharing doesn't read the file again.
+func (s *Service) Seed(path string, h FileHash) error {
+	info, err := os.Stat(path)
+	if err != nil {
+		return err
+	}
+	if info.Size() != h.Size || h.PieceSize != PieceSize(h.Size) || !ValidHash(h.SHA256) ||
+		int64(len(h.Pieces)) != PieceCount(h.Size, h.PieceSize)*sha256.Size || !ValidHash(h.BTRoot) {
+		return fmt.Errorf("%w: hashes that don't fit %s", ErrInvalid, filepath.Base(path))
+	}
+	if _, err := s.storeHash(path, h); err != nil {
+		return err
+	}
+	s.Poke()
+	return nil
 }
 
 func (s *Service) storeHash(path string, h FileHash) (fileEntry, error) {

@@ -572,3 +572,27 @@ func TestExclusionsAreSeparateRules(t *testing.T) {
 		t.Fatal("a streamer exclusion without a username")
 	}
 }
+
+func TestSeedKeepsADownloadsHashes(t *testing.T) {
+	b, a := newFakeBackend(), &archive{t: t, root: t.TempDir()}
+	dir := a.add(vodSpec{platform: "twitch", username: "one", session: "s1", start: t0, access: "signed_out",
+		sizes: []int{5000}})
+	s := newTestService(t, b, a, linked(true))
+	path := filepath.Join(dir, "vod.mp4")
+	h, err := HashFile(context.Background(), path, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	short := h
+	short.Size--
+	if err := s.Seed(path, short); !errors.Is(err, ErrInvalid) {
+		t.Fatalf("Seed took hashes of another size: %v", err)
+	}
+	if err := s.Seed(path, h); err != nil {
+		t.Fatal(err)
+	}
+	fe, ok := s.cachedFile(path)
+	if !ok || fe.SHA256 != h.SHA256 || fe.BTRoot != h.BTRoot {
+		t.Fatalf("cached %+v, %v", fe, ok)
+	}
+}
