@@ -389,3 +389,24 @@ func TestCheckCacheURL(t *testing.T) {
 		}
 	}
 }
+
+// What was sent today is the backend's count at its last push plus the
+// pieces sent since, and starts again from zero on a new UTC day.
+func TestUploadedTodayCountsPiecesSentSincePush(t *testing.T) {
+	now := time.Date(2026, 12, 1, 23, 58, 0, 0, time.UTC)
+	s := &Service{now: func() time.Time { return now }}
+	s.up.status.UploadedToday, s.up.day = 5000, utcDay(now) // as a push leaves it
+	s.noteUpload(uploadResult{job: uploadJob{Length: 100}})
+	s.noteUpload(uploadResult{job: uploadJob{Length: 1}, reason: failUpload})
+	if got := s.uploadedTodayLocked(); got != 5100 {
+		t.Fatalf("sent today = %d, want 5100", got)
+	}
+	now = now.Add(3 * time.Minute)
+	if got := s.uploadedTodayLocked(); got != 0 {
+		t.Fatalf("sent on a new day = %d, want 0", got)
+	}
+	s.noteUpload(uploadResult{job: uploadJob{Length: 40}})
+	if got := s.uploadedTodayLocked(); got != 40 {
+		t.Fatalf("sent on a new day = %d, want 40", got)
+	}
+}

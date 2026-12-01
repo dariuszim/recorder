@@ -127,8 +127,8 @@ type UploadStatus struct {
 	Cache string `json:"cache,omitempty"`
 	// Active is how many pieces are going up now.
 	Active int `json:"active"`
-	// UploadedToday is what the backend counted from this Recorder today
-	// (UTC), in bytes.
+	// UploadedToday is what this Recorder sent today (UTC), in bytes: the
+	// backend's count at its last push, plus the pieces sent since.
 	UploadedToday int64 `json:"uploaded_today"`
 	// Pieces and Bytes count uploads since the Recorder started.
 	Pieces    int64     `json:"pieces"`
@@ -153,6 +153,8 @@ type uploads struct {
 	pending []outbound
 	// conn is the connection last announced on.
 	conn uint64
+	// day is the UTC day status.UploadedToday counts.
+	day string
 }
 
 type pieceUpload struct {
@@ -280,6 +282,7 @@ func (s *Service) onWork(ctx context.Context, in cloud.Inbound) {
 	s.mu.Lock()
 	s.up.status.Cache = "on"
 	s.up.status.UploadedToday = push.UploadedToday
+	s.up.day = utcDay(s.now())
 	on := s.uploadsWantedLocked()
 	if s.up.pieces == nil {
 		s.up.pieces = map[string]*pieceUpload{}
@@ -457,6 +460,7 @@ func (s *Service) noteUpload(r uploadResult) {
 		s.up.status.Bytes += r.job.Length
 		s.up.status.LastAt = s.now()
 		s.up.status.LastError = ""
+		s.countTodayLocked(r.job.Length)
 		return
 	}
 	if r.err != nil {
@@ -466,6 +470,26 @@ func (s *Service) noteUpload(r uploadResult) {
 		s.log.Warn("A shared piece didn't match its hash; the file will be hashed again", "error", r.err)
 	}
 }
+
+// countTodayLocked adds n bytes to what was sent today, counting from zero
+// on a new UTC day. Under s.mu.
+func (s *Service) countTodayLocked(n int64) {
+	if today := utcDay(s.now()); s.up.day != today {
+		s.up.day, s.up.status.UploadedToday = today, 0
+	}
+	s.up.status.UploadedToday += n
+}
+
+// uploadedTodayLocked is what was sent today: nothing yet on a new UTC day.
+// Under s.mu.
+func (s *Service) uploadedTodayLocked() int64 {
+	if s.up.day != utcDay(s.now()) {
+		return 0
+	}
+	return s.up.status.UploadedToday
+}
+
+func utcDay(t time.Time) string { return t.UTC().Format(time.DateOnly) }
 
 func (s *Service) addActive(n int) {
 	s.mu.Lock()

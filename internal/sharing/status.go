@@ -94,6 +94,7 @@ func (s *Service) Status(vods bool) (Status, []VODShare) {
 		Uploads:     s.up.status,
 	}
 	st.Uploads.Rate = s.settings.uploadRate()
+	st.Uploads.UploadedToday = s.uploadedTodayLocked()
 	for _, v := range s.report {
 		st.Counts[v.State]++
 	}
