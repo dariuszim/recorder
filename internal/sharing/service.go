@@ -87,6 +87,12 @@ type Service struct {
 	calls    []time.Time // share calls in the last hour
 	backoff  time.Time   // no calls before this, after a 429
 	poke     chan struct{}
+
+	// Uploads to the share cache (upload.go).
+	up         uploads
+	upLimit    *Limiter
+	transfer   *http.Client
+	uploadPoke chan struct{}
 }
 
 // New loads Sharing's settings and index from opts.Dir.
@@ -104,11 +110,14 @@ func New(c Cloud, account Account, vods VODSource, opts Options) (*Service, erro
 		log = slog.New(slog.DiscardHandler)
 	}
 	return &Service{cloud: c, account: account, vods: vods, opts: opts, log: log, now: time.Now,
-		settings: settings, st: st, poke: make(chan struct{}, 1)}, nil
+		settings: settings, st: st, poke: make(chan struct{}, 1),
+		upLimit: NewLimiter(settings.uploadRate()), transfer: TransferClient(), uploadPoke: make(chan struct{}, 1)}, nil
 }
 
-// Run passes every few minutes, and on Poke, until ctx ends.
+// Run passes every few minutes, and on Poke, until ctx ends. Uploads to the
+// share cache run beside the passes.
 func (s *Service) Run(ctx context.Context) {
+	go s.runUploads(ctx)
 	t := time.NewTimer(30 * time.Second) // let the archive's first scan finish
 	defer t.Stop()
 	for {
@@ -121,6 +130,8 @@ func (s *Service) Run(ctx context.Context) {
 		if err := s.Pass(ctx); err != nil && ctx.Err() == nil {
 			s.log.Warn("Sharing pass failed", "error", err)
 		}
+		// What the backend holds may have changed.
+		s.pokeUploads()
 		t.Reset(passEvery)
 	}
 }

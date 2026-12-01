@@ -988,5 +988,26 @@ export type ShareStatus = {
   exclusions: ShareExclusion[];
   // How fast VOD files are read for hashing, in bytes a second.
   hash_rate: number;
+  // Pieces sent up to the share cache for people downloading what this
+  // Recorder shares. Older daemons leave it out.
+  uploads?: ShareUploads;
   vods?: ShareVOD[];
+};
+
+// ShareUploads mirrors sharing.UploadStatus.
+export type ShareUploads = {
+  // The backend's word on the share cache: on or off; absent before the first
+  // poll.
+  cache?: string;
+  // Pieces going up now.
+  active: number;
+  // Bytes the backend counted from this Recorder today (UTC).
+  uploaded_today: number;
+  // Since the Recorder started.
+  pieces: number;
+  bytes: number;
+  last_at?: string;
+  last_error?: string;
+  // The upload limit, in bytes a second.
+  rate: number;
 };
