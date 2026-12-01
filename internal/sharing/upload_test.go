@@ -7,6 +7,7 @@ import (
 	"crypto/x509"
 	"encoding/hex"
 	"encoding/json"
+	"fmt"
 	"io"
 	"net"
 	"net/http"
@@ -16,6 +17,8 @@ import (
 	"sync"
 	"testing"
 	"time"
+
+	"github.com/vodlabs-io/recorder/internal/cloud"
 )
 
 // fakeCache is the share cache's Worker: it takes a piece with a Bearer
@@ -63,111 +66,272 @@ func cacheClient(srv *httptest.Server) *http.Client {
 	}}
 }
 
+// replies collects what the Recorder sent on subject, as workReplies.
+func (b *fakeBackend) replies(subject string) []workReply {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	var out []workReply
+	for _, o := range b.published {
+		if o.subject == subject {
+			var r workReply
+			json.Unmarshal(o.data, &r)
+			out = append(out, r)
+		}
+	}
+	return out
+}
+
+func (b *fakeBackend) said(subject string) []presence {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	var out []presence
+	for _, o := range b.published {
+		if o.subject == subject {
+			var p presence
+			json.Unmarshal(o.data, &p)
+			out = append(out, p)
+		}
+	}
+	return out
+}
+
+func waitFor(t *testing.T, what string, ok func() bool) {
+	t.Helper()
+	deadline := time.Now().Add(10 * time.Second)
+	for !ok() {
+		if time.Now().After(deadline) {
+			t.Fatalf("timed out waiting for %s", what)
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+}
+
+// push sends jobs the way the service does, and returns the reply subject.
+func (b *fakeBackend) push(t *testing.T, id string, jobs ...uploadJob) string {
+	t.Helper()
+	b.mu.Lock()
+	handle := b.handle
+	b.mu.Unlock()
+	data, _ := json.Marshal(workPush{Jobs: jobs, UploadedToday: 5000})
+	reply := "_INBOX.share.REC1." + id
+	handle(cloud.Inbound{Reply: reply, Data: data})
+	return reply
+}
+
+// ended lists how each job ended, from every answer on reply.
+func ended(rs []workReply) (done map[string]string, failed map[string]string) {
+	done, failed = map[string]string{}, map[string]string{}
+	for _, r := range rs {
+		for _, d := range r.Done {
+			done[d.Job] = d.Receipt
+		}
+		for _, f := range r.Failed {
+			failed[f.Job] = f.Reason
+		}
+	}
+	return done, failed
+}
+
+type uploadFixture struct {
+	s     *Service
+	b     *fakeBackend
+	dir   string
+	file  fileEntry
+	data  []byte
+	hash  string // of the one piece
+	cache *fakeCache
+}
+
+func newUploadFixture(t *testing.T, ctx context.Context) *uploadFixture {
+	b, a := newFakeBackend(), &archive{t: t, root: t.TempDir()}
+	f := &uploadFixture{b: b}
+	f.dir = a.add(vodSpec{platform: "twitch", username: "one", session: "s1", start: t0, access: "signed_out",
+		sizes: []int{70_000}})
+	f.s = newTestService(t, b, a, linked(true))
+	if err := f.s.SetEnabled(true); err != nil {
+		t.Fatal(err)
+	}
+	if err := f.s.Pass(ctx); err != nil {
+		t.Fatal(err)
+	}
+	for _, fe := range f.s.st.Files {
+		f.file = fe
+	}
+	var err error
+	if f.data, err = os.ReadFile(f.dir + "/vod.mp4"); err != nil {
+		t.Fatal(err)
+	}
+	sum := sha256.Sum256(f.data)
+	f.hash = hex.EncodeToString(sum[:])
+	f.cache = &fakeCache{pieces: map[string][]byte{}}
+	srv := httptest.NewTLSServer(f.cache)
+	t.Cleanup(srv.Close)
+	f.s.transfer = cacheClient(srv)
+	return f
+}
+
+func (f *uploadFixture) job(id, token, hash, fileSHA string) uploadJob {
+	return uploadJob{ID: id, File: fileSHA, Index: 0, Offset: 0, Length: int64(len(f.data)), SHA256: hash,
+		URL: "https://cache.test/v1/pieces/" + fileSHA + "/0", Token: token, ExpiresAt: time.Now().Add(time.Minute)}
+}
+
 func TestUploadsServeJobs(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
-	b, a := newFakeBackend(), &archive{t: t, root: t.TempDir()}
-	dir := a.add(vodSpec{platform: "twitch", username: "one", session: "s1", start: t0, access: "signed_out",
-		sizes: []int{70_000}})
-	s := newTestService(t, b, a, linked(true))
-	if err := s.SetEnabled(true); err != nil {
-		t.Fatal(err)
-	}
-	if err := s.Pass(ctx); err != nil {
-		t.Fatal(err)
-	}
-	var file fileEntry
-	for _, fe := range s.st.Files {
-		file = fe
-	}
-	data, err := os.ReadFile(dir + "/vod.mp4")
-	if err != nil {
-		t.Fatal(err)
-	}
-	sum := sha256.Sum256(data)
-	pieceHash := hex.EncodeToString(sum[:])
-
-	cache := &fakeCache{pieces: map[string][]byte{}}
-	srv := httptest.NewTLSServer(cache)
-	defer srv.Close()
-	s.transfer = cacheClient(srv)
-
-	job := func(id, token, hash, fileSHA string) uploadJob {
-		return uploadJob{ID: id, File: fileSHA, Index: 0, Offset: 0, Length: int64(len(data)), SHA256: hash,
-			URL: "https://cache.test/v1/pieces/" + fileSHA + "/0", Token: token, ExpiresAt: time.Now().Add(time.Minute)}
-	}
-	b.mu.Lock()
-	b.jobs = []uploadJob{
-		job("j-ok", "tok1", pieceHash, file.SHA256),
-		job("j-gone", "tok3", pieceHash, strings.Repeat("cd", 32)), // a file this Recorder doesn't have
-		job("j-refused", "refuse", pieceHash, file.SHA256),         // the cache refuses it
-		job("j-expired", "expired", pieceHash, file.SHA256),        // the token ran out
-		{ID: "j-http", File: file.SHA256, Length: int64(len(data)), SHA256: pieceHash, URL: "http://cache.test/x"},
-	}
-	b.mu.Unlock()
-
+	f := newUploadFixture(t, ctx)
+	s, b, file := f.s, f.b, f.file
 	go s.runUploads(ctx)
-	waitReports := func(want int) {
-		t.Helper()
-		deadline := time.Now().Add(10 * time.Second)
-		for {
-			b.mu.Lock()
-			n := len(b.done) + len(b.failed)
-			b.mu.Unlock()
-			if n >= want {
-				return
-			}
-			if time.Now().After(deadline) {
-				t.Fatalf("reports: done %v failed %v", b.done, b.failed)
-			}
-			time.Sleep(20 * time.Millisecond)
-		}
-	}
-	waitReports(5)
-	// Last, a piece that isn't what the file holds now. A poke stands in for
-	// the pass that would wake the uploader before its 15 s pause is over.
+
+	// Something to share: the Recorder serves jobs and, once subscribed on a
+	// connection, says so with its ID.
+	waitFor(t, "serving", func() bool { b.mu.Lock(); defer b.mu.Unlock(); return b.serving == 1 })
 	b.mu.Lock()
-	b.jobs = []uploadJob{job("j-rot", "tok2", strings.Repeat("ab", 32), file.SHA256)}
+	ready := b.ready
 	b.mu.Unlock()
-	s.pokeUploads()
-	waitReports(6)
-	b.mu.Lock()
-	defer b.mu.Unlock()
-	if len(b.done) != 1 || b.done[0].Job != "j-ok" || !strings.HasPrefix(b.done[0].Receipt, "rc.tok1.") {
-		t.Fatalf("done: %v", b.done)
+	ready(7)
+	if p := b.said("_INBOX.share.REC1.ready"); len(p) != 1 || p[0].Conn != 7 || p[0].Slots != uploadSlots {
+		t.Fatalf("ready: %+v", p)
 	}
-	want := map[string]string{"j-rot": failHash, "j-gone": failMissing, "j-refused": failHash,
-		"j-expired": failUpload, "j-http": failUpload}
-	for _, f := range b.failed {
-		if want[f.Job] != f.Reason {
-			t.Errorf("%s failed as %q, want %q", f.Job, f.Reason, want[f.Job])
+
+	other := strings.Repeat("cd", 32) // a file this Recorder doesn't have
+	reply := b.push(t, "d1",
+		f.job("j-ok", "tok1", f.hash, file.SHA256),
+		f.job("j-gone", "tok3", f.hash, other),
+	)
+	// Taken at once, both of them.
+	rs := b.replies(reply)
+	if len(rs) == 0 || fmt.Sprint(rs[0].Accepted) != "[j-ok j-gone]" || len(rs[0].Refused) != 0 {
+		t.Fatalf("first answer: %+v", rs)
+	}
+	waitFor(t, "both jobs to end", func() bool { d, fl := ended(b.replies(reply)); return len(d)+len(fl) == 2 })
+	done, failed := ended(b.replies(reply))
+	if !strings.HasPrefix(done["j-ok"], "rc.tok1.") || failed["j-gone"] != failMissing {
+		t.Fatalf("ended: done %v failed %v", done, failed)
+	}
+
+	// A cache address that isn't HTTPS is never sent to.
+	plain := f.job("j-http", "tok5", f.hash, file.SHA256)
+	plain.URL = "http://cache.test/x"
+	reply = b.push(t, "d1b", plain)
+	waitFor(t, "plain http", func() bool { _, fl := ended(b.replies(reply)); return len(fl) == 1 })
+	if _, fl := ended(b.replies(reply)); fl["j-http"] != failUpload {
+		t.Fatalf("plain http: %v", fl)
+	}
+
+	// The cache refuses one, a token ran out, and a piece isn't what the
+	// file holds now.
+	reply = b.push(t, "d2", f.job("j-refused", "refuse", f.hash, file.SHA256))
+	waitFor(t, "refused", func() bool { _, fl := ended(b.replies(reply)); return len(fl) == 1 })
+	reply2 := b.push(t, "d3", f.job("j-expired", "expired", f.hash, file.SHA256))
+	waitFor(t, "expired", func() bool { _, fl := ended(b.replies(reply2)); return len(fl) == 1 })
+	reply3 := b.push(t, "d4", f.job("j-rot", "tok2", strings.Repeat("ab", 32), file.SHA256))
+	waitFor(t, "rot", func() bool { _, fl := ended(b.replies(reply3)); return len(fl) == 1 })
+	for r, want := range map[string]string{reply: failHash, reply2: failUpload, reply3: failHash} {
+		if _, fl := ended(b.replies(r)); len(fl) != 1 {
+			t.Fatalf("%s: %v", r, fl)
+		} else {
+			for _, reason := range fl {
+				if reason != want {
+					t.Errorf("%s failed as %q, want %q", r, reason, want)
+				}
+			}
 		}
-		delete(want, f.Job)
 	}
-	if len(want) != 0 {
-		t.Errorf("not reported: %v", want)
-	}
-	cache.mu.Lock()
-	got := cache.pieces["/v1/pieces/"+file.SHA256+"/0"]
-	cache.mu.Unlock()
-	if string(got) != string(data) {
+	f.cache.mu.Lock()
+	got := f.cache.pieces["/v1/pieces/"+file.SHA256+"/0"]
+	f.cache.mu.Unlock()
+	if string(got) != string(f.data) {
 		t.Fatal("the cache didn't get the piece")
-	}
-	for _, r := range b.workReqs {
-		if r.Max > uploadSlots || r.Wait > 9 {
-			t.Fatalf("a poll asked for %d jobs, waiting %d s", r.Max, r.Wait)
-		}
 	}
 	// The piece that no longer matched sends the file back for hashing.
 	s.mu.Lock()
-	_, kept := s.st.Files[dir+"/vod.mp4"]
+	_, kept := s.st.Files[f.dir+"/vod.mp4"]
 	up := s.up.status
 	s.mu.Unlock()
 	if kept {
 		t.Error("a file whose piece didn't match is still taken as hashed")
 	}
-	if up.Pieces != 1 || up.Bytes != int64(len(data)) || up.Cache != "on" {
+	if up.Pieces != 1 || up.Bytes != int64(len(f.data)) || up.Cache != "on" || up.UploadedToday != 5000 || up.Active != 0 {
 		t.Errorf("status: %+v", up)
+	}
+
+	// Sharing off: the Recorder says it's gone and stops serving; a job that
+	// still arrives is refused.
+	if err := s.SetEnabled(false); err != nil {
+		t.Fatal(err)
+	}
+	s.pokeUploads()
+	waitFor(t, "stop", func() bool { b.mu.Lock(); defer b.mu.Unlock(); return b.serving == 0 })
+	if p := b.said("_INBOX.share.REC1.gone"); len(p) != 1 || p[0].Conn != 7 {
+		t.Fatalf("gone: %+v", p)
+	}
+	reply = b.push(t, "d5", f.job("j-late", "tok4", f.hash, file.SHA256))
+	if rs := b.replies(reply); len(rs) != 1 || len(rs[0].Refused) != 1 || rs[0].Refused[0].Reason != refuseOff {
+		t.Fatalf("late job: %+v", rs)
+	}
+}
+
+// Jobs past what the Recorder takes are refused as busy; a job for a piece
+// already going up rides along with it; answers that couldn't be sent go
+// once the connection is back.
+func TestUploadsBusyRepeatsAndReconnects(t *testing.T) {
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	f := newUploadFixture(t, ctx)
+	s, b, file := f.s, f.b, f.file
+	// Hold every slot, so jobs wait.
+	for range uploadSlots {
+		s.upSlots <- struct{}{}
+	}
+	go s.runUploads(ctx)
+	waitFor(t, "serving", func() bool { b.mu.Lock(); defer b.mu.Unlock(); return b.serving == 1 })
+
+	var jobs []uploadJob
+	for i := range maxAccepted + 2 {
+		j := f.job(fmt.Sprintf("j%d", i), "tok", f.hash, file.SHA256)
+		j.Index = int64(i) // pieces of their own; the file has one, so these fail once they run
+		jobs = append(jobs, j)
+	}
+	reply := b.push(t, "d1", jobs...)
+	rs := b.replies(reply)
+	if len(rs) != 1 || len(rs[0].Accepted) != maxAccepted || len(rs[0].Refused) != 2 || rs[0].Refused[0].Reason != refuseBusy {
+		t.Fatalf("busy: %+v", rs)
+	}
+	// The service let j0 go and sends its piece again: it rides along.
+	again := f.job("j0-again", "tok", f.hash, file.SHA256)
+	reply2 := b.push(t, "d2", again)
+	if rs := b.replies(reply2); len(rs) != 1 || fmt.Sprint(rs[0].Accepted) != "[j0-again]" {
+		t.Fatalf("repeat: %+v", rs)
+	}
+
+	// The connection drops; the slots free up and the jobs end meanwhile.
+	b.mu.Lock()
+	b.offline = true
+	b.mu.Unlock()
+	for range uploadSlots {
+		<-s.upSlots
+	}
+	waitFor(t, "jobs to end", func() bool { s.mu.Lock(); defer s.mu.Unlock(); return s.up.accepted == 0 })
+	if rs := b.replies(reply); len(rs) != 1 {
+		t.Fatalf("answered while offline: %+v", rs)
+	}
+	// Back: it says so, then sends what was kept.
+	b.mu.Lock()
+	b.offline = false
+	ready := b.ready
+	b.mu.Unlock()
+	ready(9)
+	done, failed := ended(b.replies(reply))
+	if len(done) != 1 || done["j0"] == "" || len(failed) != maxAccepted-1 {
+		t.Fatalf("after reconnecting: done %v failed %v", done, failed)
+	}
+	// One upload answered for the repeat: the service ends it when it records
+	// the piece, so nothing is said of it.
+	if d, fl := ended(b.replies(reply2)); len(d)+len(fl) != 0 {
+		t.Fatalf("repeat answered: %v %v", d, fl)
+	}
+	if p := b.said("_INBOX.share.REC1.ready"); len(p) != 1 || p[0].Conn != 9 {
+		t.Fatalf("ready: %+v", p)
 	}
 }
 
@@ -175,13 +339,22 @@ func TestUploadsIdleWithoutShares(t *testing.T) {
 	b, a := newFakeBackend(), &archive{t: t, root: t.TempDir()}
 	s := newTestService(t, b, a, linked(true))
 	if s.uploadsWanted() {
-		t.Fatal("polling with Sharing off")
+		t.Fatal("serving jobs with Sharing off")
 	}
 	if err := s.SetEnabled(true); err != nil {
 		t.Fatal(err)
 	}
 	if s.uploadsWanted() {
-		t.Fatal("polling while the backend holds nothing")
+		t.Fatal("serving jobs while the backend holds nothing")
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	go s.runUploads(ctx)
+	time.Sleep(50 * time.Millisecond)
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	if b.serving != 0 {
+		t.Fatal("holding the connection with nothing to share")
 	}
 }
 

@@ -11,37 +11,47 @@ import (
 	"io"
 	"net/http"
 	"os"
+	"strconv"
 	"time"
 
 	"github.com/vodlabs-io/recorder/internal/cloud"
 )
 
 // Uploads to the share cache. Nobody downloads from a Recorder directly: when
-// someone downloads a Shared VOD this Recorder holds, the backend hands it
-// upload jobs, one piece each. The Recorder reads the piece, checks it against
-// its hash, and puts it in the share cache, which answers with a receipt the
-// next poll hands back.
+// someone downloads a Shared VOD this Recorder holds, the backend sends it
+// upload jobs over the cloud connection it already has, one piece each. The
+// Recorder reads the piece, checks it against its hash, and puts it in the
+// share cache, which answers with a receipt the Recorder sends back the same
+// way. Nothing is asked for on a timer: while Sharing has something to share,
+// the Recorder keeps the connection open and says it is there, and the jobs
+// come to it.
+//
+// The exchange, all JSON:
+//   - The service sends {"jobs":[...],"uploaded_today":n} on share.work, with
+//     a reply subject.
+//   - The Recorder answers at once on that subject with the jobs it took
+//     ("accepted") and those it didn't ("refused", with a reason), then once
+//     per job, as each ends, with a receipt ("done") or a reason ("failed").
+//   - Once it is subscribed on a connection, the Recorder says so on
+//     _INBOX.share.<client id>.ready with that connection's ID; when it stops
+//     serving, on _INBOX.share.<client id>.gone.
 
 const (
-	endpointWork = "/api/v1/share/work"
+	// workSubject is where the service sends upload jobs.
+	workSubject = "share.work"
 	// uploadSlots is how many pieces go up at once.
 	uploadSlots = 2
-	// workWait is how long, in seconds, the backend may hold a poll that has
-	// no jobs yet; the cloud client gives up on a call after 10 s.
-	workWait = 8
-	// idleGap is the pause between polls that brought nothing. The backend
-	// counts a Recorder that polled in the last 75 s as able to upload.
-	idleGap = 15 * time.Second
-	// failGap is the pause after a batch of jobs that all failed here.
-	failGap = 30 * time.Second
-	// errorGap is the pause after a poll that failed.
-	errorGap = time.Minute
-	// transferCallsPerHour keeps polls under the backend's hourly limit for
-	// uploads and Downloads, apart from the share index's budget.
-	transferCallsPerHour = 4000
-	// maxReports is the most receipts or failures one poll carries.
-	maxReports = 64
+	// maxAccepted is how many jobs may wait for a slot or run at once; more
+	// are refused as busy.
+	maxAccepted = 8
+	// maxJobs is the most jobs one message is read for.
+	maxJobs = 16
+	// maxPending is how many answers wait for the connection to come back.
+	maxPending = 64
 )
+
+// shareInbox starts the subjects this Recorder tells the service things on.
+func shareInbox(clientID string) string { return "_INBOX.share." + clientID + "." }
 
 // DefaultUploadRate keeps uploads to 10 Mbit/s, so serving a download never
 // crowds out live recordings on a home connection.
@@ -60,6 +70,14 @@ const (
 	failUpload = "upload"
 )
 
+// Why a job was refused.
+const (
+	// refuseOff: Sharing is off, or has nothing to share.
+	refuseOff = "off"
+	// refuseBusy: too many jobs waiting already.
+	refuseBusy = "busy"
+)
+
 type workDone struct {
 	Job     string `json:"job"`
 	Receipt string `json:"receipt"`
@@ -68,13 +86,6 @@ type workDone struct {
 type workFailed struct {
 	Job    string `json:"job"`
 	Reason string `json:"reason"`
-}
-
-type workRequest struct {
-	Done   []workDone   `json:"done"`
-	Failed []workFailed `json:"failed"`
-	Max    int          `json:"max"`
-	Wait   int          `json:"wait"`
 }
 
 type uploadJob struct {
@@ -89,17 +100,30 @@ type uploadJob struct {
 	ExpiresAt time.Time `json:"expires_at"`
 }
 
-type workResponse struct {
-	Cache         string      `json:"cache"`
+// workPush is what the service sends on workSubject.
+type workPush struct {
 	Jobs          []uploadJob `json:"jobs"`
 	UploadedToday int64       `json:"uploaded_today"`
-	PollAfter     int         `json:"poll_after"`
+}
+
+// workReply is every answer to a workPush: what was taken, then how each
+// job ended.
+type workReply struct {
+	Accepted []string     `json:"accepted,omitempty"`
+	Refused  []workFailed `json:"refused,omitempty"`
+	Done     []workDone   `json:"done,omitempty"`
+	Failed   []workFailed `json:"failed,omitempty"`
+}
+
+// presence is what the Recorder says on .ready and .gone.
+type presence struct {
+	Conn  uint64 `json:"conn"`
+	Slots int    `json:"slots,omitempty"`
 }
 
 // UploadStatus is the uploads part of Status.
 type UploadStatus struct {
-	// Cache is the backend's word on the share cache: on, off, or empty
-	// before the first poll.
+	// Cache is "on" once the backend has sent this Recorder a job.
 	Cache string `json:"cache,omitempty"`
 	// Active is how many pieces are going up now.
 	Active int `json:"active"`
@@ -118,7 +142,26 @@ type UploadStatus struct {
 // uploads is the uploader's state, under Service.mu.
 type uploads struct {
 	status UploadStatus
-	calls  []time.Time // polls in the last hour
+	// accepted counts jobs taken and not ended: running or waiting for a
+	// slot.
+	accepted int
+	// pieces are the pieces being uploaded, by "file/index", with the other
+	// jobs the service sent for the same piece meanwhile.
+	pieces map[string]*pieceUpload
+	// pending are answers that couldn't be sent: they go once the
+	// connection is back.
+	pending []outbound
+	// conn is the connection last announced on.
+	conn uint64
+}
+
+type pieceUpload struct {
+	others []string // job IDs
+}
+
+type outbound struct {
+	subject string
+	data    []byte
 }
 
 type uploadResult struct {
@@ -128,180 +171,185 @@ type uploadResult struct {
 	err     error
 }
 
-// uploadsWanted says whether to poll for jobs: Sharing is on and linked, the
-// backend takes this Recorder's shares, and it holds at least one of them.
+func pieceKey(j uploadJob) string { return j.File + "/" + strconv.FormatInt(j.Index, 10) }
+
+// uploadsWanted says whether to take upload jobs: Sharing is on and linked,
+// the backend takes this Recorder's shares, and it holds at least one of them.
 func (s *Service) uploadsWanted() bool {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	return s.uploadsWantedLocked()
+}
+
+func (s *Service) uploadsWantedLocked() bool {
 	if !s.settings.Enabled || s.account == nil || !s.account.Linked() || s.blocked != "" || !s.st.Active {
 		return false
 	}
 	return len(s.st.heldIDs()) > 0
 }
 
-// runUploads polls for upload jobs and runs them, until ctx ends.
+// runUploads serves upload jobs while there is something to share, until
+// ctx ends. It wakes only when Sharing or the link changed.
 func (s *Service) runUploads(ctx context.Context) {
-	results := make(chan uploadResult, uploadSlots)
-	var done []workDone
-	var failed []workFailed
-	active := 0
-	next := s.now()
-	timer := time.NewTimer(time.Hour)
-	defer timer.Stop()
-	collect := func(r uploadResult) {
-		active--
-		s.noteUpload(r, active)
-		switch {
-		case r.reason == "":
-			done = append(done, workDone{Job: r.job.ID, Receipt: r.receipt})
-		default:
-			failed = append(failed, workFailed{Job: r.job.ID, Reason: r.reason})
-		}
+	var stop func()
+	leave := func() {
+		s.sayGone()
+		stop()
+		stop = nil
 	}
 	for {
-		// Take every result that is in.
-		for drained := false; !drained; {
-			select {
-			case r := <-results:
-				collect(r)
-			default:
-				drained = true
-			}
-		}
-		reports := len(done) + len(failed)
 		wanted := s.uploadsWanted()
-		free := uploadSlots - active
-		// Poll now when there are receipts to hand back, or when a slot is
-		// free and the pause is over.
-		due := reports > 0 || (wanted && free > 0 && !s.now().Before(next))
-		if !due {
-			wait := time.Minute
-			if wanted && free > 0 {
-				wait = max(next.Sub(s.now()), 0)
-			}
-			timer.Reset(wait)
-			select {
-			case <-ctx.Done():
-				return
-			case r := <-results:
-				collect(r)
-			case <-s.uploadPoke:
-				// Something changed: look now rather than after the pause.
-				next = s.now()
-			case <-timer.C:
-			}
-			timer.Stop()
-			continue
-		}
-		take := 0
-		if wanted {
-			take = free
-		}
-		wait := 0
-		if take > 0 && active == 0 && reports == 0 {
-			wait = workWait
-		}
-		sendDone, sendFailed := done[:min(len(done), maxReports)], failed[:min(len(failed), maxReports)]
-		resp, err := s.pollWork(ctx, workRequest{Done: sendDone, Failed: sendFailed, Max: take, Wait: wait})
-		if ctx.Err() != nil {
-			return
-		}
-		if err != nil {
-			if !errors.Is(err, errRateLimited) {
-				s.log.Debug("Share cache poll failed", "error", err)
-			}
-			s.setUploadError(err)
-			next = s.now().Add(errorGap)
-			var apiErr *cloud.APIError
-			if errors.As(err, &apiErr) && apiErr.Status >= 400 && apiErr.Status < 500 {
-				// Refused for good (not linked, not in the alpha, a bad
-				// body): the receipts can't be handed back.
-				done, failed = nil, nil
-			} else if reports > 0 {
-				// Keep the receipts for the next poll, but don't spin on them.
-				s.sleep(ctx, errorGap)
-			}
-			continue
-		}
-		done, failed = done[len(sendDone):], failed[len(sendFailed):]
-		s.noteWork(resp)
-		gap := idleGap
-		if resp.PollAfter > 0 {
-			gap = time.Duration(resp.PollAfter) * time.Second
-		}
-		started := 0
-		for _, j := range resp.Jobs {
-			if active >= uploadSlots {
-				// More than was asked for: hand it back.
-				failed = append(failed, workFailed{Job: j.ID, Reason: failUpload})
-				continue
-			}
-			active++
-			started++
-			s.setActive(active)
-			go func(j uploadJob) { results <- s.uploadPiece(ctx, j) }(j)
-		}
 		switch {
-		case resp.Cache != "on":
-			next = s.now().Add(max(gap, 10*time.Minute))
-		case started == 0:
-			next = s.now().Add(gap)
-		default:
-			next = s.now()
+		case wanted && stop == nil:
+			stop = s.cloud.Serve(workSubject, func(in cloud.Inbound) { s.onWork(ctx, in) }, s.announce)
+		case !wanted && stop != nil:
+			leave()
+		}
+		select {
+		case <-ctx.Done():
+			if stop != nil {
+				leave()
+			}
+			return
+		case <-s.uploadPoke:
 		}
 	}
 }
 
-// pollWork sends one poll.
-func (s *Service) pollWork(ctx context.Context, req workRequest) (workResponse, error) {
-	var resp workResponse
-	if req.Done == nil {
-		req.Done = []workDone{}
-	}
-	if req.Failed == nil {
-		req.Failed = []workFailed{}
-	}
-	body, err := json.Marshal(req)
-	if err != nil {
-		return resp, err
-	}
-	if err := s.spendTransfer(); err != nil {
-		return resp, err
-	}
-	err = s.cloud.DoSigned(ctx, http.MethodPost, endpointWork, "application/json", body, &resp)
-	var apiErr *cloud.APIError
-	if errors.As(err, &apiErr) && apiErr.Status == http.StatusServiceUnavailable && apiErr.Code == "cache_off" {
-		return workResponse{Cache: "off", PollAfter: 600}, nil
-	}
-	return resp, s.classify(err)
-}
-
-func (s *Service) spendTransfer() error {
+// announce tells the service this Recorder takes jobs on connection conn,
+// and sends what couldn't be sent while it was away.
+func (s *Service) announce(conn uint64) {
 	s.mu.Lock()
-	defer s.mu.Unlock()
-	now := s.now()
-	if now.Before(s.backoff) {
-		return errRateLimited
+	s.up.conn = conn
+	pending := s.up.pending
+	s.up.pending = nil
+	s.mu.Unlock()
+	if id := s.cloud.ClientID(); id != "" {
+		data, _ := json.Marshal(presence{Conn: conn, Slots: uploadSlots})
+		if err := s.cloud.Publish(shareInbox(id)+"ready", data); err != nil {
+			s.log.Debug("Couldn't say this Recorder takes upload jobs", "error", err)
+		}
 	}
-	cut := 0
-	for cut < len(s.up.calls) && now.Sub(s.up.calls[cut]) > time.Hour {
-		cut++
+	for _, o := range pending {
+		s.publish(o.subject, o.data)
 	}
-	s.up.calls = s.up.calls[cut:]
-	if len(s.up.calls) >= transferCallsPerHour {
-		return errRateLimited
-	}
-	s.up.calls = append(s.up.calls, now)
-	return nil
 }
 
-func (s *Service) sleep(ctx context.Context, d time.Duration) {
-	t := time.NewTimer(d)
-	defer t.Stop()
-	select {
-	case <-ctx.Done():
-	case <-t.C:
+// sayGone tells the service this Recorder takes no more jobs. If it can't,
+// the service finds out at the next job.
+func (s *Service) sayGone() {
+	s.mu.Lock()
+	conn := s.up.conn
+	s.mu.Unlock()
+	if id := s.cloud.ClientID(); id != "" {
+		data, _ := json.Marshal(presence{Conn: conn})
+		_ = s.cloud.Publish(shareInbox(id)+"gone", data)
 	}
+}
+
+// publish sends an answer, or keeps it for when the connection is back.
+func (s *Service) publish(subject string, data []byte) {
+	if err := s.cloud.Publish(subject, data); err != nil {
+		s.mu.Lock()
+		s.up.pending = append(s.up.pending, outbound{subject, data})
+		if len(s.up.pending) > maxPending {
+			s.up.pending = s.up.pending[len(s.up.pending)-maxPending:]
+		}
+		s.mu.Unlock()
+	}
+}
+
+func (s *Service) reply(subject string, r workReply) {
+	data, err := json.Marshal(r)
+	if err != nil {
+		return
+	}
+	s.publish(subject, data)
+}
+
+// onWork takes the jobs the service sent: it answers with those it took,
+// and starts them.
+func (s *Service) onWork(ctx context.Context, in cloud.Inbound) {
+	var push workPush
+	if in.Reply == "" || json.Unmarshal(in.Data, &push) != nil {
+		return
+	}
+	jobs := push.Jobs[:min(len(push.Jobs), maxJobs)]
+	var r workReply
+	var start []uploadJob
+	s.mu.Lock()
+	s.up.status.Cache = "on"
+	s.up.status.UploadedToday = push.UploadedToday
+	on := s.uploadsWantedLocked()
+	if s.up.pieces == nil {
+		s.up.pieces = map[string]*pieceUpload{}
+	}
+	for _, j := range jobs {
+		key := pieceKey(j)
+		switch p := s.up.pieces[key]; {
+		case !on:
+			r.Refused = append(r.Refused, workFailed{Job: j.ID, Reason: refuseOff})
+		case p != nil:
+			// Already going up under another job, which the service let go
+			// of: one upload answers both.
+			p.others = append(p.others, j.ID)
+			r.Accepted = append(r.Accepted, j.ID)
+		case s.up.accepted >= maxAccepted:
+			r.Refused = append(r.Refused, workFailed{Job: j.ID, Reason: refuseBusy})
+		default:
+			s.up.accepted++
+			s.up.pieces[key] = &pieceUpload{}
+			r.Accepted = append(r.Accepted, j.ID)
+			start = append(start, j)
+		}
+	}
+	s.mu.Unlock()
+	s.reply(in.Reply, r)
+	for _, j := range start {
+		go s.runJob(ctx, in.Reply, j)
+	}
+}
+
+// runJob waits for a slot, uploads the piece and says how it went.
+func (s *Service) runJob(ctx context.Context, reply string, j uploadJob) {
+	if !j.ExpiresAt.IsZero() {
+		var cancel context.CancelFunc
+		ctx, cancel = context.WithDeadline(ctx, j.ExpiresAt)
+		defer cancel()
+	}
+	var r uploadResult
+	select {
+	case s.upSlots <- struct{}{}:
+		s.addActive(1)
+		r = s.uploadPiece(ctx, j)
+		<-s.upSlots
+		s.addActive(-1)
+	case <-ctx.Done():
+		r = uploadResult{job: j, reason: failUpload, err: errors.New("the job ran out before a slot was free")}
+	}
+	s.mu.Lock()
+	s.up.accepted--
+	p := s.up.pieces[pieceKey(j)]
+	delete(s.up.pieces, pieceKey(j))
+	s.mu.Unlock()
+	s.noteUpload(r)
+	if ctx.Err() != nil && errors.Is(context.Cause(ctx), context.Canceled) {
+		return // shutting down: the service hands the job to someone else
+	}
+	var out workReply
+	if r.reason == "" {
+		// The receipt names this job; the service ends the others when it
+		// records the piece.
+		out.Done = []workDone{{Job: j.ID, Receipt: r.receipt}}
+	} else {
+		out.Failed = []workFailed{{Job: j.ID, Reason: r.reason}}
+		if p != nil {
+			for _, id := range p.others {
+				out.Failed = append(out.Failed, workFailed{Job: id, Reason: r.reason})
+			}
+		}
+	}
+	s.reply(reply, out)
 }
 
 // fileBySHA finds a hashed file of this Recorder's that is still as it was.
@@ -325,11 +373,6 @@ func (s *Service) fileBySHA(sha string) (string, fileEntry, bool) {
 // uploadPiece reads one piece, checks it, and puts it in the share cache.
 func (s *Service) uploadPiece(ctx context.Context, j uploadJob) uploadResult {
 	res := uploadResult{job: j}
-	if !j.ExpiresAt.IsZero() {
-		var cancel context.CancelFunc
-		ctx, cancel = context.WithDeadline(ctx, j.ExpiresAt)
-		defer cancel()
-	}
 	path, fe, ok := s.fileBySHA(j.File)
 	if !ok {
 		res.reason = failMissing
@@ -406,10 +449,9 @@ func readPiece(path string, offset, length int64) ([]byte, error) {
 	return data, nil
 }
 
-func (s *Service) noteUpload(r uploadResult, active int) {
+func (s *Service) noteUpload(r uploadResult) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	s.up.status.Active = active
 	if r.reason == "" {
 		s.up.status.Pieces++
 		s.up.status.Bytes += r.job.Length
@@ -425,25 +467,9 @@ func (s *Service) noteUpload(r uploadResult, active int) {
 	}
 }
 
-func (s *Service) noteWork(resp workResponse) {
+func (s *Service) addActive(n int) {
 	s.mu.Lock()
-	defer s.mu.Unlock()
-	s.up.status.Cache = resp.Cache
-	s.up.status.UploadedToday = resp.UploadedToday
-}
-
-func (s *Service) setActive(n int) {
-	s.mu.Lock()
-	s.up.status.Active = n
-	s.mu.Unlock()
-}
-
-func (s *Service) setUploadError(err error) {
-	if errors.Is(err, errRateLimited) {
-		return
-	}
-	s.mu.Lock()
-	s.up.status.LastError = err.Error()
+	s.up.status.Active += n
 	s.mu.Unlock()
 }
 
@@ -460,7 +486,8 @@ func (s *Service) SetUploadRate(bytesPerSecond int64) error {
 	return nil
 }
 
-// pokeUploads wakes the uploader, after Sharing or the link changed.
+// pokeUploads wakes the uploader, after Sharing or the link changed, so it
+// starts or stops serving jobs.
 func (s *Service) pokeUploads() {
 	select {
 	case s.uploadPoke <- struct{}{}:

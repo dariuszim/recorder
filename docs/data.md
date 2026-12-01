@@ -220,9 +220,12 @@ its settings folder.
 
 ### When someone downloads a VOD you share
 
-Nobody connects to your computer. When someone downloads a VOD you share, the
-service asks your recorder, the next time it checks in, for the pieces of it
-that VodLabs' download cache doesn't have yet. Your recorder checks each piece
+Nobody connects to your computer. While Sharing is on, your recorder keeps its
+connection to the service open, even when you follow no streamers, so it also
+runs shared checks (above) for as long as it's connected. When someone
+downloads a VOD you share, the service asks your recorder over that
+connection for the pieces of it that VodLabs' download cache doesn't have yet,
+and your recorder answers as each one is done. Your recorder checks each piece
 against its hash and uploads it to the cache over HTTPS, two at a time and at
 up to 10 Mbit/s by default. Settings › Sharing and `vod share status` show how
 much went up today, and set the speed. The cache runs on Cloudflare. It keeps

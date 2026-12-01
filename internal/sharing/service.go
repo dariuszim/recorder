@@ -22,9 +22,13 @@ import (
 	"github.com/vodlabs-io/recorder/internal/vodindex"
 )
 
-// Cloud is what Sharing needs of the cloud client: signed requests.
+// Cloud is what Sharing needs of the cloud client: signed requests, and the
+// cloud connection upload jobs arrive on (upload.go).
 type Cloud interface {
 	DoSigned(ctx context.Context, method, endpoint, contentType string, body []byte, out any) error
+	Serve(subject string, handle func(cloud.Inbound), ready func(conn uint64)) (stop func())
+	Publish(subject string, data []byte) error
+	ClientID() string
 }
 
 // Account says whether this Recorder is linked to an account.
@@ -92,6 +96,7 @@ type Service struct {
 	// Uploads to the share cache (upload.go).
 	up         uploads
 	upLimit    *Limiter
+	upSlots    chan struct{} // a value per piece going up
 	transfer   *http.Client
 	uploadPoke chan struct{}
 }
@@ -112,7 +117,8 @@ func New(c Cloud, account Account, vods VODSource, opts Options) (*Service, erro
 	}
 	return &Service{cloud: c, account: account, vods: vods, opts: opts, log: log, now: time.Now,
 		settings: settings, st: st, poke: make(chan struct{}, 1),
-		upLimit: NewLimiter(settings.uploadRate()), transfer: TransferClient(), uploadPoke: make(chan struct{}, 1)}, nil
+		upLimit: NewLimiter(settings.uploadRate()), upSlots: make(chan struct{}, uploadSlots), transfer: TransferClient(),
+		uploadPoke: make(chan struct{}, 1)}, nil
 }
 
 // Run passes every few minutes, and on Poke, until ctx ends. Uploads to the

@@ -39,12 +39,44 @@ type fakeBackend struct {
 	calls      []string
 	offCalls   int
 	forbid     string // answer every call 403 with this code
-	// Upload jobs (upload.go): handed out by /share/work, and what came back.
-	jobs     []uploadJob
-	done     []workDone
-	failed   []workFailed
-	workReqs []workRequest
+	// The cloud connection upload jobs arrive on (upload.go).
+	serving   int // Serve calls not stopped
+	handle    func(cloud.Inbound)
+	ready     func(uint64)
+	published []outbound
+	offline   bool // Publish fails
 }
+
+func (b *fakeBackend) Serve(subject string, handle func(cloud.Inbound), ready func(uint64)) func() {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	if subject != workSubject {
+		panic("served " + subject)
+	}
+	b.serving++
+	b.handle, b.ready = handle, ready
+	var stopped bool
+	return func() {
+		b.mu.Lock()
+		defer b.mu.Unlock()
+		if !stopped {
+			stopped = true
+			b.serving--
+		}
+	}
+}
+
+func (b *fakeBackend) Publish(subject string, data []byte) error {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	if b.offline {
+		return cloud.ErrNotConnected
+	}
+	b.published = append(b.published, outbound{subject, data})
+	return nil
+}
+
+func (b *fakeBackend) ClientID() string { return "REC1" }
 
 func newFakeBackend() *fakeBackend {
 	return &fakeBackend{held: map[string]int64{}, manifests: map[string]manifestBody{},
@@ -137,18 +169,6 @@ func (b *fakeBackend) DoSigned(_ context.Context, method, endpoint, _ string, bo
 		inSync := req.Digest != "" && req.Digest == Digest(ids)
 		return answer(syncResponse{Sharing: true, Generation: req.Generation, Results: results,
 			InSync: inSync, NeedFull: req.Digest != "" && !inSync})
-	case endpoint == endpointWork:
-		var req workRequest
-		if err := json.Unmarshal(body, &req); err != nil {
-			return err
-		}
-		b.workReqs = append(b.workReqs, req)
-		b.done = append(b.done, req.Done...)
-		b.failed = append(b.failed, req.Failed...)
-		n := min(req.Max, len(b.jobs))
-		jobs := b.jobs[:n]
-		b.jobs = b.jobs[n:]
-		return answer(workResponse{Cache: "on", Jobs: jobs, UploadedToday: int64(len(b.done)) * 1000})
 	case strings.HasPrefix(endpoint, endpointManifests):
 		var m manifestBody
 		if err := json.Unmarshal(body, &m); err != nil {
