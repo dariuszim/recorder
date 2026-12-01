@@ -616,3 +616,32 @@ func TestSeedKeepsADownloadsHashes(t *testing.T) {
 		t.Fatalf("cached %+v, %v", fe, ok)
 	}
 }
+
+// A burst of share calls goes out callGap apart, and a cancelled wait
+// gives up.
+func TestSpendSpacesCalls(t *testing.T) {
+	defer func(g time.Duration) { callGap = g }(callGap)
+	callGap = 50 * time.Millisecond
+	s := &Service{now: time.Now}
+	ctx := context.Background()
+	start := time.Now()
+	for range 4 {
+		if err := s.spend(ctx); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if took := time.Since(start); took < 3*callGap {
+		t.Errorf("4 calls took %v, want at least %v", took, 3*callGap)
+	}
+	cancelled, cancel := context.WithCancel(ctx)
+	cancel()
+	if err := s.spend(cancelled); !errors.Is(err, context.Canceled) {
+		t.Errorf("spend with a cancelled context = %v", err)
+	}
+}
+
+func TestMain(m *testing.M) {
+	// Calls needn't be spaced out against a fake backend.
+	callGap = time.Millisecond
+	os.Exit(m.Run())
+}

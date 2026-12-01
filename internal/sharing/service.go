@@ -685,7 +685,7 @@ func (s *Service) call(ctx context.Context, req syncRequest) (syncResponse, erro
 	if err != nil {
 		return resp, err
 	}
-	if err := s.spend(); err != nil {
+	if err := s.spend(ctx); err != nil {
 		return resp, err
 	}
 	err = s.cloud.DoSigned(ctx, http.MethodPost, endpointSync, "application/json", body, &resp)
@@ -710,11 +710,16 @@ func (s *Service) call(ctx context.Context, req syncRequest) (syncResponse, erro
 // down; the pass stops and the next one carries on.
 var errRateLimited = errors.New("sharing: too many calls for now")
 
-func (s *Service) spend() error {
+// callGap spaces share calls out, so a burst (the manifests of a VOD of many
+// files) stays under the backend's per-second limit.
+var callGap = 200 * time.Millisecond
+
+// spend takes a call from the hourly budget, and waits for its turn.
+func (s *Service) spend(ctx context.Context) error {
 	s.mu.Lock()
-	defer s.mu.Unlock()
 	now := s.now()
 	if now.Before(s.backoff) {
+		s.mu.Unlock()
 		return errRateLimited
 	}
 	cut := 0
@@ -723,9 +728,24 @@ func (s *Service) spend() error {
 	}
 	s.calls = s.calls[cut:]
 	if len(s.calls) >= callsPerHour {
+		s.mu.Unlock()
 		return errRateLimited
 	}
-	s.calls = append(s.calls, now)
+	at := now
+	if n := len(s.calls); n > 0 && s.calls[n-1].Add(callGap).After(at) {
+		at = s.calls[n-1].Add(callGap)
+	}
+	s.calls = append(s.calls, at)
+	s.mu.Unlock()
+	if wait := at.Sub(now); wait > 0 {
+		t := time.NewTimer(wait)
+		defer t.Stop()
+		select {
+		case <-ctx.Done():
+			return ctx.Err()
+		case <-t.C:
+		}
+	}
 	return nil
 }
 
@@ -766,7 +786,7 @@ func (s *Service) loadRules(ctx context.Context) (Rules, error) {
 		return r, nil
 	}
 	s.mu.Unlock()
-	if err := s.spend(); err != nil {
+	if err := s.spend(ctx); err != nil {
 		return Rules{}, err
 	}
 	var r Rules
@@ -864,7 +884,7 @@ func (s *Service) upload(ctx context.Context, c candidate, need string, rules Ru
 		}
 		body, _ := json.Marshal(manifestBody{Size: fe.Size, PieceSize: fe.PieceSize,
 			Pieces: base64.StdEncoding.EncodeToString(pieces), BTRoot: fe.BTRoot})
-		if err := s.spend(); err != nil {
+		if err := s.spend(ctx); err != nil {
 			return err
 		}
 		return s.classify(s.cloud.DoSigned(ctx, http.MethodPut, endpointManifests+sha, "application/json", body, nil))
@@ -910,7 +930,7 @@ func (s *Service) putImage(ctx context.Context, id, kind, path string, q url.Val
 	if len(q) > 0 {
 		endpoint += "?" + q.Encode()
 	}
-	if err := s.spend(); err != nil {
+	if err := s.spend(ctx); err != nil {
 		return err
 	}
 	return s.classify(s.cloud.DoSigned(ctx, http.MethodPut, endpoint, "image/jpeg", data, nil))

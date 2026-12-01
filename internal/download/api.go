@@ -192,7 +192,7 @@ var errBudget = errors.New("too many calls to VodLabs for now")
 
 // call sends one signed request within the hourly budget.
 func (s *Service) call(ctx context.Context, method, endpoint string, body []byte, out any) error {
-	if err := s.spend(); err != nil {
+	if err := s.spend(ctx); err != nil {
 		return err
 	}
 	ct := ""
@@ -209,11 +209,16 @@ func (s *Service) call(ctx context.Context, method, endpoint string, body []byte
 	return err
 }
 
-func (s *Service) spend() error {
+// callGap spaces calls out, so a burst (the manifests of a VOD of many
+// files) stays under the backend's per-second limit.
+var callGap = 100 * time.Millisecond
+
+// spend takes a call from the hourly budget, and waits for its turn.
+func (s *Service) spend(ctx context.Context) error {
 	s.mu.Lock()
-	defer s.mu.Unlock()
 	now := s.now()
 	if now.Before(s.backoff) {
+		s.mu.Unlock()
 		return errBudget
 	}
 	cut := 0
@@ -222,9 +227,24 @@ func (s *Service) spend() error {
 	}
 	s.calls = s.calls[cut:]
 	if len(s.calls) >= callsPerHour {
+		s.mu.Unlock()
 		return errBudget
 	}
-	s.calls = append(s.calls, now)
+	at := now
+	if n := len(s.calls); n > 0 && s.calls[n-1].Add(callGap).After(at) {
+		at = s.calls[n-1].Add(callGap)
+	}
+	s.calls = append(s.calls, at)
+	s.mu.Unlock()
+	if wait := at.Sub(now); wait > 0 {
+		t := time.NewTimer(wait)
+		defer t.Stop()
+		select {
+		case <-ctx.Done():
+			return ctx.Err()
+		case <-t.C:
+		}
+	}
 	return nil
 }
 
