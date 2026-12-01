@@ -326,6 +326,7 @@ func TestParseLink(t *testing.T) {
 		{id, id, true},
 		{"  " + strings.ToUpper(id) + "\n", id, true},
 		{"https://vod.garden/twitch/someone?shared=" + id, id, true},
+		{"https://vod.garden/twitch/someone#shared=" + id, id, true},
 		{"https://www.vod.garden/s/" + id, id, true},
 		{"vodlabs://download/" + id, id, true},
 		{"vodlabs://download?vod=" + id, id, true},
