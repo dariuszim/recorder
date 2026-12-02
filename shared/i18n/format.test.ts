@@ -14,11 +14,11 @@ describe("formatDuration", () => {
 		expect(formatDuration(59.9, "en")).toBe("59s");
 	});
 
-	// Some Bun builds (Linux CI) ship ICU without CJK unit names.
-	const hasCJKUnits = new Intl.NumberFormat("ja", { style: "unit", unit: "hour" }).format(1).includes("時間");
-
-	test.if(hasCJKUnits)("units follow the locale", () => {
-		expect(formatDuration(3 * 86400 + 4 * 3600, "ja")).toBe("3日4時間");
+	// Korean and Chinese, whose narrow units read the same in every ICU build
+	// tested; Japanese and Spanish ones vary between ICU versions.
+	test("units follow the locale", () => {
+		expect(formatDuration(3 * 86400 + 4 * 3600, "ko")).toBe("3일 4시간");
 		expect(formatDuration(5 * 60, "ko")).toBe("5분");
+		expect(formatDuration(2 * 3600, "zh-Hans")).toBe("2小时0分钟");
 	});
 });
