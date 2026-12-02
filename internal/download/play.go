@@ -187,7 +187,9 @@ func (p *Playback) wait(ctx context.Context, i int64) error {
 				jumped = true
 			}
 			if jumped {
-				p.j.move()
+				// Back to where the download is, as after reading a file's
+				// end, isn't a seek.
+				p.j.move(i != f.firstMissing())
 			}
 		}
 		select {
@@ -200,14 +202,24 @@ func (p *Playback) wait(ctx context.Context, i int64) error {
 	}
 }
 
-// move tells the fetch loop a player jumped.
-func (j *job) move() {
+// move tells the fetch loop a player jumped, and whether that was a seek.
+func (j *job) move(seek bool) {
 	j.moveMu.Lock()
 	defer j.moveMu.Unlock()
+	j.jumped = j.jumped || seek
 	if j.moved != nil {
 		close(j.moved)
 		j.moved = nil
 	}
+}
+
+// takeJump says whether a player seeked since the last call.
+func (j *job) takeJump() bool {
+	j.moveMu.Lock()
+	defer j.moveMu.Unlock()
+	jumped := j.jumped
+	j.jumped = false
+	return jumped
 }
 
 // untilMoved is ctx, also ended when a player jumps.

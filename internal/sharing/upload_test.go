@@ -473,3 +473,23 @@ func TestUploadsCancelledHandOver(t *testing.T) {
 		t.Fatalf("done %v, failed %v", done, failed)
 	}
 }
+
+// A burst piece goes at BurstUploadRate on the default upload speed; a
+// speed the user chose holds for every piece.
+func TestUploadsBurstOnlyOnDefaultRate(t *testing.T) {
+	f := newUploadFixture(t, t.Context())
+	j := f.job("j1", "t", f.hash, f.file.SHA256)
+	if f.s.limitFor(j) != f.s.upLimit {
+		t.Fatal("a plain piece burst")
+	}
+	j.Burst = true
+	if f.s.limitFor(j) != f.s.burstLimit {
+		t.Fatal("a burst piece didn't burst on the default speed")
+	}
+	if err := f.s.SetUploadRate(DefaultUploadRate); err != nil {
+		t.Fatal(err)
+	}
+	if f.s.limitFor(j) != f.s.upLimit {
+		t.Fatal("a burst piece went past the chosen speed")
+	}
+}

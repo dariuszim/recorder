@@ -59,6 +59,11 @@ func shareInbox(clientID string) string { return "_INBOX.share." + clientID + ".
 // crowds out live recordings on a home connection.
 const DefaultUploadRate int64 = 10_000_000 / 8
 
+// BurstUploadRate is how fast a burst piece goes up on the default upload
+// speed. The service bursts only a viewer's first few seeks, and caps how
+// much it asks each Recorder to burst a minute.
+const BurstUploadRate = 4 * DefaultUploadRate
+
 // Why an upload job failed, as the backend reads it.
 const (
 	// failHash: the piece didn't match its hash (the file changed or rotted),
@@ -102,6 +107,9 @@ type uploadJob struct {
 	ExpiresAt time.Time `json:"expires_at"`
 	// Prio: higher goes first (prio.go).
 	Prio uint64 `json:"prio,omitempty"`
+	// Burst: a viewer's early seek waits on this piece. On the default
+	// upload speed it goes at BurstUploadRate.
+	Burst bool `json:"burst,omitempty"`
 }
 
 // workPush is what the service sends on workSubject.
@@ -461,7 +469,7 @@ func (s *Service) uploadPiece(ctx context.Context, j uploadJob) uploadResult {
 	done := s.prio.start(rank(j.Prio, j.Index))
 	defer done()
 	req, err := http.NewRequestWithContext(ctx, http.MethodPut, j.URL,
-		s.prio.reader(ctx, rank(j.Prio, j.Index), s.upLimit.Reader(ctx, bytes.NewReader(data))))
+		s.prio.reader(ctx, rank(j.Prio, j.Index), s.limitFor(j).Reader(ctx, bytes.NewReader(data))))
 	if err != nil {
 		res.reason, res.err = failUpload, err
 		return res
@@ -554,6 +562,15 @@ func (s *Service) addActive(n int) {
 	s.mu.Lock()
 	s.up.status.Active += n
 	s.mu.Unlock()
+}
+
+// limitFor is the rate j goes up at: a burst piece's own on the default
+// upload speed, the chosen speed always otherwise.
+func (s *Service) limitFor(j uploadJob) *Limiter {
+	if j.Burst && s.Settings().UploadRate == 0 {
+		return s.burstLimit
+	}
+	return s.upLimit
 }
 
 // SetUploadRate sets how fast pieces go up to the share cache, in bytes a

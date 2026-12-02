@@ -866,6 +866,18 @@ func TestPlayWhileDownloading(t *testing.T) {
 	if p.f.has(0) || p.f.has(1) {
 		t.Fatal("pieces held back arrived")
 	}
+	// Only the request after the jump says so.
+	seeks := 0
+	for _, g := range e.backend.grants() {
+		if g.Seek {
+			if seeks++; g.Pieces[0] != 2 {
+				t.Fatalf("a seek to %d", g.Pieces[0])
+			}
+		}
+	}
+	if seeks == 0 {
+		t.Fatal("no grant request said the player jumped")
+	}
 
 	// Past the end: EOF. A cancelled read gives up.
 	if _, err := p.ReadAt(context.Background(), make([]byte, 10), p.Size()); err != io.EOF {
@@ -908,11 +920,18 @@ func TestUntilMoved(t *testing.T) {
 		t.Fatal("ended before a jump")
 	case <-time.After(20 * time.Millisecond):
 	}
-	j.move()
+	j.move(true)
 	select {
 	case <-ctx.Done():
 	case <-time.After(time.Second):
 		t.Fatal("a jump didn't end it")
+	}
+	if !j.takeJump() || j.takeJump() {
+		t.Fatal("a seek is taken once")
+	}
+	j.move(false)
+	if j.takeJump() {
+		t.Fatal("a jump back to the download counted as a seek")
 	}
 	ctx2, stop2 := j.untilMoved(context.Background())
 	defer stop2()
