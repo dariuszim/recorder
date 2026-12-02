@@ -264,6 +264,14 @@ got. It then puts the VOD in your VOD Archive. The VOD's `vod.json` notes that
 it was downloaded, the shared VOD's ID, and when it arrived.
 ([job.go](../internal/download/job.go), [import.go](../internal/download/import.go))
 
+While a download waits because nobody sharing it is online or the cache
+doesn't have its pieces yet, your recorder keeps its connection to the
+service open, like Sharing does, and so also runs shared checks while it
+waits. The service uses that connection to say when pieces of a file the
+download needs were cached or someone sharing it came online, naming only the
+file's hash, and the download carries on at once.
+([notice.go](../internal/download/notice.go))
+
 The service limits how much each account and each IP address can download a
 day. For that, it keeps how much your account and your IP address (for IPv6,
 its /64) downloaded each day, and which pieces your account was given, so the

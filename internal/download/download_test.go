@@ -710,3 +710,88 @@ func TestSpendSpacesCalls(t *testing.T) {
 		t.Errorf("spend with a cancelled context = %v", err)
 	}
 }
+
+// servingBackend is a fakeBackend that can also serve a subject, as the
+// cloud client does.
+type servingBackend struct {
+	*fakeBackend
+	mu     sync.Mutex
+	handle func(cloud.Inbound)
+	serves int
+}
+
+func (b *servingBackend) Serve(subject string, handle func(cloud.Inbound), _ func(uint64)) func() {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	if subject == noticeSubject {
+		b.handle = handle
+		b.serves++
+	}
+	return func() {
+		b.mu.Lock()
+		defer b.mu.Unlock()
+		b.handle = nil
+	}
+}
+
+func (b *servingBackend) handler() func(cloud.Inbound) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return b.handle
+}
+
+// A Download waiting for a Sharer listens for notices while it waits, and
+// one naming its file starts it at once instead of at its next retry.
+func TestDownloadStartsOnANotice(t *testing.T) {
+	v := makeShared(t, 100_000)
+	e := newEnv(t, v)
+	e.backend.status = grantWaiting
+	sb := &servingBackend{fakeBackend: e.backend}
+	s, err := New(context.Background(), Options{DBPath: e.dbPath, Cloud: sb, Transfer: e.client,
+		Disk: fakeDisk{free: e.free}, Folders: func() (string, string) { return e.dlDir, "" }})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+	if _, err := s.Enqueue(context.Background(), v.id); err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan struct{})
+	go func() {
+		s.Run(ctx)
+		close(done)
+	}()
+	defer func() {
+		cancel()
+		<-done
+	}()
+	waitFor := func(what string, ok func() bool) {
+		t.Helper()
+		deadline := time.Now().Add(10 * time.Second)
+		for !ok() {
+			if time.Now().After(deadline) {
+				t.Fatalf("timed out waiting for %s", what)
+			}
+			time.Sleep(10 * time.Millisecond)
+		}
+	}
+	status := func() string {
+		q, _ := s.List(context.Background())
+		return q.Downloads[0].Status
+	}
+	waitFor("waiting and listening", func() bool { return status() == StatusWaiting && sb.handler() != nil })
+
+	// A notice for another file changes nothing; one for its file starts it.
+	e.backend.mu.Lock()
+	e.backend.status = ""
+	e.backend.mu.Unlock()
+	sb.handler()(cloud.Inbound{Data: []byte(`{"files":["` + strings.Repeat("cd", 32) + `"]}`)})
+	time.Sleep(200 * time.Millisecond)
+	if status() != StatusWaiting {
+		t.Fatalf("another file's notice started it: %s", status())
+	}
+	sb.handler()(cloud.Inbound{Data: []byte(`{"files":["` + v.files[0].sha + `"]}`)})
+	waitFor("done", func() bool { return status() == StatusDone })
+	waitFor("no longer listening", func() bool { return sb.handler() == nil })
+}

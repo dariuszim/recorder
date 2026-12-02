@@ -151,6 +151,11 @@ func (s *Service) Run(ctx context.Context) {
 	wg.Add(1)
 	go func() {
 		defer wg.Done()
+		s.runNotices(ctx)
+	}()
+	wg.Add(1)
+	go func() {
+		defer wg.Done()
 		s.reportProgress(ctx)
 	}()
 	s.signal()
