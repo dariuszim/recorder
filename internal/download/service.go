@@ -47,6 +47,10 @@ type Options struct {
 	// Floor is the free space a Download must leave on the volume that holds
 	// dir. Nil leaves the recording start floor.
 	Floor func(dir string) uint64
+	// Limit is Cleanup's storage limit and what recordings use of it now;
+	// limit 0 is none. A Download starts only once it fits under the limit,
+	// so that it never makes Cleanup delete older recordings. Nil is none.
+	Limit func() (limit, used int64)
 	// Changed is told the folders a finished Download added to the VOD
 	// Archive.
 	Changed func(dirs ...string)

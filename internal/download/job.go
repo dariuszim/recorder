@@ -409,7 +409,36 @@ func (s *Service) prepare(ctx context.Context, r *run, j *job) (outcome, bool) {
 	if ok, msg := s.roomFor(ctx, j.staging, j.Size-have); !ok {
 		return paused(PausedDisk, msg, s.now().Add(retryDisk)), false
 	}
+	if ok, msg := s.underLimit(j); !ok {
+		return paused(PausedDisk, msg, s.now().Add(retryDisk)), false
+	}
 	return outcome{}, true
+}
+
+// underLimit says whether j fits under Cleanup's storage limit, with the
+// other Downloads running now, which aren't in the Archive yet.
+func (s *Service) underLimit(j *job) (bool, string) {
+	if s.opts.Limit == nil {
+		return true, ""
+	}
+	limit, used := s.opts.Limit()
+	if limit <= 0 {
+		return true, ""
+	}
+	s.mu.Lock()
+	for id, r := range s.running {
+		if id != j.ID {
+			r.mu.Lock()
+			used += r.progress.Size
+			r.mu.Unlock()
+		}
+	}
+	s.mu.Unlock()
+	if used+j.Size <= limit {
+		return true, ""
+	}
+	return false, fmt.Sprintf("Needs %s more room under Cleanup's %s storage limit",
+		humanize.Bytes(uint64(used+j.Size-limit)), humanize.Bytes(uint64(limit)))
 }
 
 func paused(reason, msg string, at time.Time) outcome {

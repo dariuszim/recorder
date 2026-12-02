@@ -270,9 +270,10 @@ its /64) downloaded each day, and which pieces your account was given, so the
 same piece isn't counted twice. It deletes these after two days.
 
 A download waits rather than take a disk below the free space that
-Cleanup (Settings › Cleanup) keeps, so it never makes Cleanup delete
-a recording to free space. A downloaded VOD counts toward Cleanup's storage
-limit like any other, and Cleanup counts its age from when it arrived.
+Cleanup (Settings › Cleanup) keeps, or take your recordings over its storage
+limit, so it never makes Cleanup delete a recording to make room. Once it
+has arrived, a downloaded VOD counts toward the storage limit like any other,
+and Cleanup counts its age from when it arrived.
 
 ## Verify it yourself
 

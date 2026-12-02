@@ -40,6 +40,7 @@ func (a *App) startDownloads(ctx context.Context) {
 			return a.resolveArchiveDir(ctx, streamer.StreamerKey{Platform: platform, Username: username}, localDir)
 		},
 		Floor: a.downloadFloor,
+		Limit: a.downloadLimit,
 		Changed: func(dirs ...string) {
 			if a.vodIndex != nil {
 				a.vodIndex.Learn(dirs...)
@@ -118,6 +119,19 @@ func (a *App) downloadFloor(dir string) uint64 {
 		}
 	}
 	return floor + diskspace.MoveHeadroomBytes
+}
+
+// downloadLimit is Cleanup's storage limit, while it applies, and what
+// recordings use now.
+func (a *App) downloadLimit() (limit, used int64) {
+	if !a.retentionReady() {
+		return 0, 0
+	}
+	p := a.ret.cleaner.Policy()
+	if !p.Enabled || p.MaxStorage <= 0 {
+		return 0, 0
+	}
+	return p.MaxStorage, a.ret.cleaner.Status().Bytes
 }
 
 // downloadWork is the Archive folders a Download is writing, kept out of

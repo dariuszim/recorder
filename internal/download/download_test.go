@@ -507,6 +507,33 @@ func TestDownloadPausesWithoutRoom(t *testing.T) {
 	}
 }
 
+// A Download that would take recordings over Cleanup's storage limit waits
+// rather than make Cleanup delete older ones; under the limit it runs.
+func TestDownloadWaitsForRoomUnderTheStorageLimit(t *testing.T) {
+	v := makeShared(t, 100_000)
+	e := newEnv(t, v)
+	used := int64(950_000)
+	s, err := New(context.Background(), Options{DBPath: e.dbPath, Cloud: e.backend, Transfer: e.client,
+		Disk: fakeDisk{free: e.free}, Folders: func() (string, string) { return e.dlDir, "" },
+		Limit: func() (int64, int64) { return 1_000_000, used }})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+	if _, err := s.Enqueue(context.Background(), v.id); err != nil {
+		t.Fatal(err)
+	}
+	d := runUntil(t, s, statusIs(StatusPaused)).Downloads[0]
+	if d.Reason != PausedDisk || !strings.Contains(d.Error, "storage limit") {
+		t.Fatalf("paused %+v", d)
+	}
+
+	used = 800_000
+	if ok, msg := s.underLimit(&job{Download: Download{ID: d.ID, Size: 100_000}}); !ok {
+		t.Fatalf("under the limit, yet %q", msg)
+	}
+}
+
 func TestDownloadFailsWhenFilesNeverCheckOut(t *testing.T) {
 	v := makeShared(t, 100_000)
 	// The backend names a file hash the bytes don't have; the pieces still
