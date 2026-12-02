@@ -146,6 +146,10 @@ type job struct {
 	playing atomic.Int32
 	// ended is closed when the run stops (play.go).
 	ended chan struct{}
+	// moved is closed, and replaced, when a player jumps to a place the
+	// fetch loop isn't asking for (play.go).
+	moveMu sync.Mutex
+	moved  chan struct{}
 }
 
 // next is the file to fetch next: the one a player waits on, else the first
@@ -533,9 +537,15 @@ func (s *Service) fetchFile(ctx context.Context, r *run, j *job, f *file) *outco
 			o := paused(PausedDisk, msg, s.now().Add(retryDisk))
 			return &o
 		}
-		resp, err := s.grants(ctx, grantRequest{VOD: j.VOD, File: f.SHA256, Pieces: want, Missing: report, Wait: grantWait})
+		gctx, stop := j.untilMoved(ctx)
+		resp, err := s.grants(gctx, grantRequest{VOD: j.VOD, File: f.SHA256, Pieces: want, Missing: report, Wait: grantWait})
+		moved := gctx.Err() != nil
+		stop()
 		if ctx.Err() != nil {
 			return nil
+		}
+		if moved {
+			continue // a player jumped: ask from there at once
 		}
 		if err != nil {
 			if status, _ := apiCode(err); status == 0 && !errors.Is(err, errBudget) && callErrs < 3 {
@@ -569,7 +579,9 @@ func (s *Service) fetchFile(ctx context.Context, r *run, j *job, f *file) *outco
 				o := waiting(WaitingSharer, "The Sharer's Recorder isn't sending this VOD right now", s.now().Add(retrySharer))
 				return &o
 			}
-			sleep(ctx, 2*time.Second)
+			sctx, stop := j.untilMoved(ctx)
+			sleep(sctx, 2*time.Second)
+			stop()
 			continue
 		}
 		idle = 0

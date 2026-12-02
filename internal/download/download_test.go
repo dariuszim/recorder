@@ -897,3 +897,95 @@ func TestPlayWhileDownloading(t *testing.T) {
 		t.Fatalf("play after stopping: %v", err)
 	}
 }
+
+// A jump ends what the fetch loop is waiting on; nothing else does.
+func TestUntilMoved(t *testing.T) {
+	j := &job{}
+	ctx, stop := j.untilMoved(context.Background())
+	defer stop()
+	select {
+	case <-ctx.Done():
+		t.Fatal("ended before a jump")
+	case <-time.After(20 * time.Millisecond):
+	}
+	j.move()
+	select {
+	case <-ctx.Done():
+	case <-time.After(time.Second):
+		t.Fatal("a jump didn't end it")
+	}
+	ctx2, stop2 := j.untilMoved(context.Background())
+	defer stop2()
+	if ctx2.Err() != nil {
+		t.Fatal("an old jump ended a new wait")
+	}
+}
+
+// A player keeps reading when the Download it watches finishes: from the
+// imported file. One opened after that reads it too.
+func TestPlayCarriesOnWhenDone(t *testing.T) {
+	v := makeShared(t, 10*mib)
+	e := newEnv(t, v)
+	f := v.files[0]
+	e.cache.mu.Lock()
+	e.cache.withhold[f.sha+"/2"] = true
+	e.cache.mu.Unlock()
+	s := e.service()
+	defer s.Close()
+	d, err := s.Enqueue(context.Background(), v.id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan struct{})
+	go func() {
+		s.Run(ctx)
+		close(done)
+	}()
+	defer func() {
+		cancel()
+		<-done
+	}()
+	var p *Playback
+	deadline := time.Now().Add(10 * time.Second)
+	for p == nil {
+		if p, err = s.Play(d.ID, 0); err != nil && !errors.Is(err, ErrNotPlaying) {
+			t.Fatal(err)
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("the download never started")
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	defer p.Close()
+	got := make([]byte, 100)
+	if _, err := p.ReadAt(context.Background(), got, 10); err != nil || !bytes.Equal(got, f.data[10:110]) {
+		t.Fatalf("while downloading: %v", err)
+	}
+	e.cache.mu.Lock()
+	delete(e.cache.withhold, f.sha+"/2")
+	e.cache.mu.Unlock()
+	waitDone := time.Now().Add(20 * time.Second)
+	for {
+		q, _ := s.List(context.Background())
+		if q.Downloads[0].Status == StatusDone {
+			break
+		}
+		if time.Now().After(waitDone) {
+			t.Fatalf("not done: %+v", q.Downloads[0])
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+	off := int64(9 * mib)
+	if _, err := p.ReadAt(context.Background(), got, off); err != nil || !bytes.Equal(got, f.data[off:off+100]) {
+		t.Fatalf("after it finished: %v", err)
+	}
+	p2, err := s.Play(d.ID, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer p2.Close()
+	if _, err := p2.ReadAt(context.Background(), got, 0); err != nil || !bytes.Equal(got, f.data[:100]) {
+		t.Fatalf("opened after it finished: %v", err)
+	}
+}
