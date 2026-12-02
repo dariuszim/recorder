@@ -96,6 +96,7 @@ type Service struct {
 	// Uploads to the share cache (upload.go).
 	up         uploads
 	upLimit    *Limiter
+	prio       prioGate
 	upSlots    chan struct{} // a value per piece going up
 	transfer   *http.Client
 	uploadPoke chan struct{}
