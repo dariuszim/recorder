@@ -131,6 +131,10 @@ func TestServeFollowsConnections(t *testing.T) {
 	default:
 		t.Fatal("stopping didn't let the connection go")
 	}
+	// The server has dropped the subscription once it answers a flush.
+	if err := second.Flush(); err != nil {
+		t.Fatal(err)
+	}
 	inbox := nats.NewInbox()
 	sub, _ := service.SubscribeSync(inbox)
 	if err := service.PublishRequest("share.work", inbox, []byte("job")); err != nil {
