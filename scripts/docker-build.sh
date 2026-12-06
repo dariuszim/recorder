@@ -1,12 +1,12 @@
 #!/usr/bin/env bash
 # Builds the recorder image for this machine and loads it as
-# ghcr.io/vodlabs-io/recorder:latest, which compose.yaml runs.
+# recorder-local:latest, which compose.yaml runs.
 #
 #   scripts/docker-build.sh [--platform linux/arm64] [--tag name:tag]
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
-tag=ghcr.io/vodlabs-io/recorder:latest
+tag=recorder-local:latest
 args=()
 while [ $# -gt 0 ]; do
   case "$1" in

@@ -15,6 +15,7 @@ import (
 	"github.com/nats-io/nats.go/jetstream"
 	"github.com/vodlabs-io/recorder/internal/cloud"
 	"github.com/vodlabs-io/recorder/internal/encoding"
+	"github.com/vodlabs-io/recorder/internal/localplatform"
 	"github.com/vodlabs-io/recorder/internal/platformauth"
 	"github.com/vodlabs-io/recorder/internal/processing"
 	"github.com/vodlabs-io/recorder/internal/session"
@@ -157,6 +158,8 @@ func (a *App) start(ctx context.Context) (err error) {
 		vlconfig.SetPlatforms(cached)
 	}
 
+	vlconfig.SetLocalPlatforms(localplatform.Platforms())
+
 	a.strFile, err = vlconfig.NewStreamersFile(a.appCfg.Daemon.StreamersFilePath)
 	if err != nil {
 		return fmt.Errorf("failed to load streamers: %w", err)
@@ -263,7 +266,7 @@ func (a *App) start(ctx context.Context) (err error) {
 	go a.runDiskMonitor(ctx)
 
 	// The account link and Sharing, after the API so their endpoints answer.
-	a.startSharing(ctx)
+	// Account linking and Sharing are deliberately unavailable in this fork.
 
 	return nil
 }

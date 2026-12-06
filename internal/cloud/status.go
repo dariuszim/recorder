@@ -397,6 +397,9 @@ func (c *Client) InitStatus(ctx context.Context) error {
 
 	ids, _ := c.subscriptions.Load().(streamer.StreamerRefs)
 	local, remote := splitLocal(ids)
+	if c.localOnly {
+		local, remote = ids, nil
+	}
 	for _, id := range local {
 		select {
 		case c.statusReqCh <- id:

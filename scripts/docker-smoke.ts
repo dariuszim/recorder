@@ -2,13 +2,13 @@
 // no capabilities, an unusual uid, and pointed away from the VodLabs service
 // so nothing registers with it.
 //
-//   bun scripts/docker-smoke.ts [image]   (default ghcr.io/vodlabs-io/recorder:latest)
+//   bun scripts/docker-smoke.ts [image]   (default recorder-local:latest)
 import { wsconnect, type NatsConnection } from "@nats-io/nats-core";
 import { mkdtempSync, chmodSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
-const image = process.argv[2] ?? "ghcr.io/vodlabs-io/recorder:latest";
+const image = process.argv[2] ?? "recorder-local:latest";
 const name = `vlrec-smoke-${process.pid}`;
 const port = 18000 + (process.pid % 1000);
 const base = `http://127.0.0.1:${port}/`;
@@ -150,7 +150,11 @@ try {
     encoders.encoders.some((e) => e.id === "libx264" && e.working),
     JSON.stringify(encoders),
   );
-  await api(nc, "platformlogin.set", { platform: "tiktok", cookie_header: "sessionid=smoke" });
+  const cfg = await api<Record<string, unknown>>(nc, "config.get");
+  await api(nc, "config.set", { ...cfg, variant: "720p" });
+  const reports = await api<{ available: boolean }>(nc, "reports.get");
+  check("error reporting is unavailable", reports.available === false);
+  check("cloud registration never starts", !/registering|Connecting to NATS|Started scrape handler/i.test(logs));
   await nc.close();
 
   // Sign-out revokes the cookie it was given.
@@ -166,13 +170,13 @@ try {
   const rotated = await fetch(base + "api/session", { headers: { Cookie: second } });
   check("a cookie from before a rotation is refused", rotated.status === 401);
 
-  // A recreated container gets a new hostname; stored logins must survive it.
+  // A recreated container gets a new hostname; local settings must survive it.
   sh(["docker", "rm", "-f", name]);
   run("smoke-b");
   await waitHealthy();
   const nc2 = await connect(cookieOf(await signIn(token())));
-  const logins = await api<{ platform: string }[]>(nc2, "platformlogin.list");
-  check("a stored login survives a new hostname", logins.some((l) => l.platform === "tiktok"), JSON.stringify(logins));
+  const restored = await api<{ variant: string }>(nc2, "config.get");
+  check("local settings survive a new hostname", restored.variant === "720p", JSON.stringify(restored));
   await nc2.close();
 
   const t0 = Date.now();

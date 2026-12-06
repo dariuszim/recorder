@@ -47,13 +47,51 @@ A test in `internal/writer/hlsingest/` uses a fixture from
 Copyright (c) 2011-2016, Christopher Rosell; Copyright (c) 2016-2026,
 Streamlink Team). It is not part of any build.
 
+## Local Docker tools
+
+This fork also bundles yt-dlp 2026.12.06 (including its Python dependencies)
+and Bun 1.3.11 for local platform extraction. Their upstream notices are in
+[docs/local-third-party/](docs/local-third-party/) and copied into the container
+under /usr/share/licenses/recorder-local. These tools run locally; remote
+component downloads and automatic application updates are disabled.
+
 ## Go modules
 
 Linked into `vod` and `vlrecd`.
 
-### Go standard library and runtime go1.27.2
+### Go standard library and runtime go1.26.11
 
-The package ships no license file.
+LICENSE:
+
+```text
+Copyright 2009 The Go Authors.
+
+Redistribution and use in source and binary forms, with or without
+modification, are permitted provided that the following conditions are
+met:
+
+   * Redistributions of source code must retain the above copyright
+notice, this list of conditions and the following disclaimer.
+   * Redistributions in binary form must reproduce the above
+copyright notice, this list of conditions and the following disclaimer
+in the documentation and/or other materials provided with the
+distribution.
+   * Neither the name of Google LLC nor the names of its
+contributors may be used to endorse or promote products derived from
+this software without specific prior written permission.
+
+THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS
+"AS IS" AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT
+LIMITED TO, THE IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR
+A PARTICULAR PURPOSE ARE DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT
+OWNER OR CONTRIBUTORS BE LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL,
+SPECIAL, EXEMPLARY, OR CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT
+LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR SERVICES; LOSS OF USE,
+DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND ON ANY
+THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT
+(INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
+OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
+```
 
 ### github.com/antithesishq/antithesis-sdk-go v0.9.0-default-no-op
 
@@ -5959,7 +5997,7 @@ IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN
 CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 ```
 
-### @hookform/resolvers 7.0.8 (MIT)
+### @hookform/resolvers 7.0.9 (MIT)
 
 LICENSE:
 
@@ -7623,7 +7661,7 @@ The package ships no license file.
 
 The package ships no license file.
 
-### @sentry/browser 11.16.0 (MIT)
+### @sentry/browser 11.20.0 (MIT)
 
 LICENSE:
 
@@ -7651,7 +7689,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
-### @sentry/browser-utils 11.16.0 (MIT)
+### @sentry/browser-utils 11.20.0 (MIT)
 
 LICENSE:
 
@@ -7679,7 +7717,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
-### @sentry/conventions 0.34.0 (MIT)
+### @sentry/conventions 0.36.0 (MIT)
 
 LICENSE:
 
@@ -7707,7 +7745,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
-### @sentry/core 11.16.0 (MIT)
+### @sentry/core 11.20.0 (MIT)
 
 LICENSE:
 
@@ -7735,7 +7773,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
-### @sentry/feedback 11.16.0 (MIT)
+### @sentry/feedback 11.20.0 (MIT)
 
 LICENSE:
 
@@ -7763,7 +7801,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
-### @sentry/react 11.16.0 (MIT)
+### @sentry/react 11.20.0 (MIT)
 
 LICENSE:
 
@@ -7791,7 +7829,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
-### @sentry/replay 11.16.0 (MIT)
+### @sentry/replay 11.20.0 (MIT)
 
 LICENSE:
 
@@ -7819,7 +7857,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
-### @sentry/replay-canvas 11.16.0 (MIT)
+### @sentry/replay-canvas 11.20.0 (MIT)
 
 LICENSE:
 
@@ -8410,7 +8448,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
-### @types/react 19.3.0 (MIT)
+### @types/react 19.3.3 (MIT)
 
 LICENSE:
 
@@ -8466,7 +8504,7 @@ MIT License
     SOFTWARE
 ```
 
-### @videojs/core 10.6.0 (Apache-2.0)
+### @videojs/core 10.7.0 (Apache-2.0)
 
 LICENSE:
 
@@ -8493,7 +8531,7 @@ The project is maintained independently by the open-source community,
 governed by the Video.js Technical Steering Committee.
 ```
 
-### @videojs/hlsjs-video 10.6.0 (Apache-2.0)
+### @videojs/hlsjs-video 10.7.0 (Apache-2.0)
 
 LICENSE:
 
@@ -8520,7 +8558,7 @@ The project is maintained independently by the open-source community,
 governed by the Video.js Technical Steering Committee.
 ```
 
-### @videojs/media 10.6.0 (Apache-2.0)
+### @videojs/media 10.7.0 (Apache-2.0)
 
 LICENSE:
 
@@ -8547,7 +8585,7 @@ The project is maintained independently by the open-source community,
 governed by the Video.js Technical Steering Committee.
 ```
 
-### @videojs/native-hls-video 10.6.0 (Apache-2.0)
+### @videojs/native-hls-video 10.7.0 (Apache-2.0)
 
 LICENSE:
 
@@ -8574,7 +8612,7 @@ The project is maintained independently by the open-source community,
 governed by the Video.js Technical Steering Committee.
 ```
 
-### @videojs/react 10.6.0 (Apache-2.0)
+### @videojs/react 10.7.0 (Apache-2.0)
 
 LICENSE:
 
@@ -8601,7 +8639,7 @@ The project is maintained independently by the open-source community,
 governed by the Video.js Technical Steering Committee.
 ```
 
-### @videojs/spf 10.6.0 (Apache-2.0)
+### @videojs/spf 10.7.0 (Apache-2.0)
 
 LICENSE:
 
@@ -8628,7 +8666,7 @@ The project is maintained independently by the open-source community,
 governed by the Video.js Technical Steering Committee.
 ```
 
-### @videojs/store 10.6.0 (Apache-2.0)
+### @videojs/store 10.7.0 (Apache-2.0)
 
 LICENSE:
 
@@ -8655,7 +8693,7 @@ The project is maintained independently by the open-source community,
 governed by the Video.js Technical Steering Committee.
 ```
 
-### @videojs/utils 10.6.0 (Apache-2.0)
+### @videojs/utils 10.7.0 (Apache-2.0)
 
 LICENSE:
 
@@ -9357,7 +9395,7 @@ licenses; we recommend you read them, as their terms may differ from the
 terms above.
 ```
 
-### lucide-react 1.77.0 (ISC)
+### lucide-react 1.84.0 (ISC)
 
 LICENSE:
 
@@ -9555,7 +9593,7 @@ SOFTWARE.
 
 The package ships no license file.
 
-### react-router 7.18.6 (MIT)
+### react-router 7.18.7 (MIT)
 
 LICENSE.md:
 
@@ -9585,7 +9623,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
-### react-router-dom 7.18.6 (MIT)
+### react-router-dom 7.18.7 (MIT)
 
 LICENSE.md:
 
@@ -10181,7 +10219,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
-### video.js 10.6.0 (Apache-2.0)
+### video.js 10.7.0 (Apache-2.0)
 
 LICENSE:
 

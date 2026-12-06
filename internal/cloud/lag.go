@@ -25,7 +25,7 @@ func (c *Client) handleLagReports(ctx context.Context) {
 				log.Warn("Received invalid streamer key")
 				continue
 			}
-			if vlconfig.IsLocal(strKey.Platform) {
+			if c.localOnly || vlconfig.IsLocal(strKey.Platform) {
 				// Nothing to tell the cloud: check it again here, afresh.
 				select {
 				case c.StreamReqCh <- streamer.StreamerRef{StreamerKey: strKey}:

@@ -256,6 +256,9 @@ func (c *Client) rateLimitStatusRequests(ctx context.Context) {
 // asksSignedIn reports whether a status check of this platform should carry the
 // stored login from the start: it is login-gated, or a login lifts its streams.
 func (c *Client) asksSignedIn(platform string) bool {
+	if c.localOnly {
+		return false
+	}
 	wants := vlconfig.LoginRequiredFor(platform) || vlconfig.SignedInStreamsFor(platform)
 	return wants && c.cookies != nil && c.cookies.Has(platform)
 }
@@ -283,7 +286,7 @@ func (c *Client) limiterFor(ctx context.Context, platform string) *platformLimit
 	}
 	l := &platformLimiter{
 		platform: platform,
-		local:    vlconfig.IsLocal(platform),
+		local:    c.localOnly || vlconfig.IsLocal(platform),
 		highPri:  make(chan streamer.StreamerRef, laneDepth),
 		authPri:  make(chan streamer.StreamerRef, laneDepth),
 		lowPri:   make(chan streamer.StreamerRef, laneDepth),
@@ -613,6 +616,10 @@ func (c *Client) retryStatusFetch(
 // platform's signed-in lookups allow one (see askSignedIn). Only non-authed
 // results escalate, so a still-restricted authed result cannot loop.
 func (c *Client) handleFetchResult(ctx context.Context, str streamer.StreamerState, kind requestKind) {
+	if c.localOnly {
+		c.dispatchStreamer(ctx, str)
+		return
+	}
 	switch {
 	case kind == kindAuthed:
 		// Every authenticated check, whoever asked for it, counts against the

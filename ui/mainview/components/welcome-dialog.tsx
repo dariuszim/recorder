@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react"
-import { ExternalLink, FolderOpen, Users } from "lucide-react"
+import { ExternalLink, FolderOpen } from "lucide-react"
 import {
   Dialog,
   DialogContent,
@@ -84,7 +84,7 @@ export function WelcomeDialog() {
         {step === 0 && (
           <>
             <DialogHeader>
-              <DialogTitle>Welcome to VodLabs Recorder</DialogTitle>
+              <DialogTitle>Welcome to Recorder Local</DialogTitle>
               <DialogDescription>
                 Add the streamers you follow, and their broadcasts are automatically recorded
                 as they go live.
@@ -92,23 +92,22 @@ export function WelcomeDialog() {
             </DialogHeader>
             <div className="space-y-3 text-sm text-muted-foreground">
               <p>
-                Recording happens locally on this machine. The
-                VodLabs Cloud service monitors streamers and notifies you when 
-                they're live.
+                This recorder checks YouTube, Twitch, Kick and Chaturbate directly
+                and saves broadcasts on this machine. Keep it running to catch streams.
               </p>
               <p>
-                If you sign in to a platform on the Accounts page, that login is stored on this
-                device, encrypted, and is never sent to VodLabs.
+                This local fork records public streams. It does not connect to
+                VodLabs, send error reports or run shared checks for other users.
               </p>
               <p>
                 <Button
                   variant="link"
                   className="h-auto p-0 text-sm"
                   onClick={() =>
-                    getDaemonClient().openExternal("https://vodlabs.io/privacy")
+                    getDaemonClient().openExternal("https://github.com/dariuszim/recorder/blob/local-unraid/docs/data.md")
                   }
                 >
-                  Privacy Policy
+                  Local data and network use
                   <ExternalLink className="ml-1 h-3 w-3" />
                 </Button>
               </p>
@@ -160,7 +159,7 @@ export function WelcomeDialog() {
             <DialogHeader>
               <DialogTitle>Catching streams</DialogTitle>
               <DialogDescription>
-                Turn this on to auto-resume recordings after a reboot.
+                Keep the recorder running so it can check channels and start recordings.
               </DialogDescription>
             </DialogHeader>
             <div className="space-y-4">

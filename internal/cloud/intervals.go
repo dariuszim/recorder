@@ -41,6 +41,9 @@ type intervalsCache struct {
 // a short-lived cache. On a fetch error it falls back to the last good response
 // if one exists, otherwise it returns the error.
 func (c *Client) GetIntervals(ctx context.Context) (*intervalsResponse, error) {
+	if c.localOnly {
+		return &intervalsResponse{TargetSeconds: 60}, nil
+	}
 	return c.getIntervals(ctx, c.fetchIntervals)
 }
 

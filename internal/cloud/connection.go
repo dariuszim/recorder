@@ -20,6 +20,9 @@ const natsProxyDialTimeout = 10 * time.Second
 
 // connect connects to NATS using the current user JWT
 func (c *Client) connect() error {
+	if c.localOnly {
+		return errLocalOnly
+	}
 	log := c.logger.With("func", "connect")
 	headers := make(http.Header)
 	headers.Set("X-Client-ID", c.clientID)

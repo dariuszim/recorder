@@ -7,7 +7,8 @@
 # needs that sign-in link; never forward its port from the internet.
 services:
   recorder:
-    image: ghcr.io/vodlabs-io/recorder:latest
+    build: .
+    image: recorder-local:latest
     container_name: vodlabs-recorder
     restart: unless-stopped
     # The user the recorder runs as, and owns its files as. Set PUID and PGID
@@ -16,7 +17,7 @@ services:
     ports:
       - "8080:8080"
     environment:
-      TZ: ${TZ:-UTC}
+      TZ: ${TZ:-Europe/Warsaw}
     volumes:
       # Settings, the streamer list, databases and stored platform logins.
       - ./config:/config

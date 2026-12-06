@@ -69,6 +69,10 @@ type Options struct {
 // Init creates the Sentry client. The returned func flushes queued events and
 // must run before the process exits.
 func Init(o Options) (flush func()) {
+	return func() {} // Local fork: disabled even for releases and DSN overrides.
+}
+
+func initSentry(o Options) (flush func()) {
 	key, env := clientDSN()
 	if key == "" {
 		return func() {}

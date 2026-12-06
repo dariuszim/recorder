@@ -149,6 +149,14 @@ A test in \`internal/writer/hlsingest/\` uses a fixture from
 Copyright (c) 2011-2016, Christopher Rosell; Copyright (c) 2016-2026,
 Streamlink Team). It is not part of any build.
 
+## Local Docker tools
+
+This fork also bundles yt-dlp 2026.12.06 (including its Python dependencies)
+and Bun 1.3.11 for local platform extraction. Their upstream notices are in
+[docs/local-third-party/](docs/local-third-party/) and copied into the container
+under /usr/share/licenses/recorder-local. These tools run locally; remote
+component downloads and automatic application updates are disabled.
+
 ## Go modules
 
 Linked into \`vod\` and \`vlrecd\`.

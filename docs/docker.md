@@ -1,3 +1,5 @@
+> For this local fork use [local-fork.md](local-fork.md). The instructions below describe the original upstream image.
+
 # Running in Docker
 
 The Docker image runs the recorder on a server or NAS with no desktop. It is

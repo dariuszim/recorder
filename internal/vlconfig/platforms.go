@@ -403,6 +403,14 @@ var embeddedLocal = func() []Platform {
 // IsLocal reports whether this machine resolves a platform's streamers itself
 // (see Platform.Local).
 func IsLocal(name string) bool {
+	platformsMu.RLock()
+	for _, p := range platforms {
+		if p.Name == name && p.Local {
+			platformsMu.RUnlock()
+			return true
+		}
+	}
+	platformsMu.RUnlock()
 	for _, p := range embeddedLocal {
 		if p.Name == name {
 			return true
@@ -592,4 +600,12 @@ func savePlatformsCacheTo(path string, p []Platform) error {
 		return err
 	}
 	return writeFileAtomic(path, data, 0644)
+}
+
+// SetLocalPlatforms installs the fork's explicit capabilities without upstream
+// login descriptors or the desktop-only generic page resolver.
+func SetLocalPlatforms(p []Platform) {
+	platformsMu.Lock()
+	defer platformsMu.Unlock()
+	platforms = slices.Clone(p)
 }

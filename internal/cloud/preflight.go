@@ -10,6 +10,7 @@ import (
 	"net/http"
 	"time"
 
+	"github.com/vodlabs-io/recorder/internal/localplatform"
 	"github.com/vodlabs-io/recorder/internal/streamer"
 )
 
@@ -58,6 +59,9 @@ type resolveResponse struct {
 // never becomes an entry. Every failure, including a network failure, is a
 // *rejectionError.
 func (c *Client) ResolveStreamer(ctx context.Context, id streamer.StreamerRef) (streamer.StreamerRef, error) {
+	if c.localOnly {
+		return localplatform.Resolve(id)
+	}
 	if c.isBlocked() {
 		return streamer.StreamerRef{}, blockedRejection()
 	}
