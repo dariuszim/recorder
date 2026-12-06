@@ -170,10 +170,8 @@ export function Accounts() {
         <div className="flex items-start gap-2">
           <ShieldCheck className="mt-0.5 h-4 w-4 shrink-0 text-muted-foreground" />
           <p className="text-sm text-muted-foreground">
-            Sign in to streaming platforms to record private, 18+ live streams, 
-            and high-quality live streams. Some platforms require a login to 
-            monitor and record (all streamers are restricted until you sign in). 
-            Your logins stay on this device and are never uploaded to vodlabs.
+            Add your Chaturbate login to use it for local stream checks.
+            Cookies are stored encrypted on this machine and are sent only to Chaturbate.
           </p>
         </div>
 
@@ -182,14 +180,10 @@ export function Accounts() {
             <Info className="mt-0.5 h-4 w-4 shrink-0 text-muted-foreground" />
             <div className="text-sm text-muted-foreground">
               <p>
-                This recorder runs without the desktop app (in Docker, say), so
-                logins are added by pasting a cookie header from a browser where
-                you are signed in. They are not renewed for you — re-paste one
-                when it expires. Its status stays unknown until then.
-              </p>
-              <p className="mt-1">
-                Age-restricted TikTok rooms also need the desktop app, and are
-                skipped here. Everything else records normally.
+                In a browser signed in to Chaturbate, copy the Cookie request
+                header and choose Add cookies below. Paste a fresh header when
+                the session expires. A login only gives access to streams your
+                Chaturbate account is allowed to watch.
               </p>
             </div>
           </div>

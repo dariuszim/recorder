@@ -155,6 +155,13 @@ try {
   const reports = await api<{ available: boolean }>(nc, "reports.get");
   check("error reporting is unavailable", reports.available === false);
   check("cloud registration never starts", !/registering|Connecting to NATS|Started scrape handler/i.test(logs));
+  const platforms = await api<{ name: string; login?: { session_cookie?: string } }[]>(nc, "platforms");
+  check("Chaturbate offers cookie login", platforms.find((p) => p.name === "chaturbate")?.login?.session_cookie === "sessionid");
+  const login = await api<{ platform: string; cookie_count: number }>(nc, "platformlogin.set", {
+    platform: "chaturbate", cookie_header: "sessionid=local-smoke-session",
+  });
+  check("Chaturbate accepts a pasted Cookie header", login.platform === "chaturbate" && login.cookie_count === 1);
+  check("cookie values are never logged", !sh(["docker", "logs", name], false).includes("local-smoke-session"));
   await nc.close();
 
   // Sign-out revokes the cookie it was given.
@@ -177,6 +184,9 @@ try {
   const nc2 = await connect(cookieOf(await signIn(token())));
   const restored = await api<{ variant: string }>(nc2, "config.get");
   check("local settings survive a new hostname", restored.variant === "720p", JSON.stringify(restored));
+  const logins = await api<{ platform: string; cookie_count: number }[]>(nc2, "platformlogin.list");
+  check("Chaturbate login survives container recreation", logins.some((l) => l.platform === "chaturbate" && l.cookie_count === 1));
+  check("login status never exposes cookie values", !JSON.stringify(logins).includes("local-smoke-session"));
   await nc2.close();
 
   const t0 = Date.now();

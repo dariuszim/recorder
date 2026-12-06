@@ -206,7 +206,7 @@ func Init(
 	// The local backend has no cloud identity, registration, scraper or
 	// heartbeat. A rejecting transport also guards leftover cloud API paths.
 	client.httpClient = &http.Client{Transport: offlineTransport{}}
-	client.local = localplatform.New()
+	client.local = localplatform.New(client.cookies)
 	client.publishRegistration(ctx, registrationState{Registered: true})
 	client.startCloudWork(ctx)
 	return client, nil

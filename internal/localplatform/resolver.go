@@ -15,6 +15,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/vodlabs-io/recorder/internal/platformauth"
 	"github.com/vodlabs-io/recorder/internal/stream"
 	"github.com/vodlabs-io/recorder/internal/streamer"
 	"github.com/vodlabs-io/recorder/internal/vlconfig"
@@ -106,25 +107,42 @@ func ChannelURL(key streamer.StreamerKey) (string, error) {
 	}
 }
 
-// Platforms intentionally excludes the upstream login flows: this initial
-// local backend records public streams and never exports stored cookies.
+// Platforms exposes only logins supported by the local extractor.
 func Platforms() []vlconfig.Platform {
 	return []vlconfig.Platform{
 		{Name: "youtube", DisplayName: "YouTube", ChannelURL: "https://www.youtube.com/@{username}/live", Local: true},
 		{Name: "twitch", DisplayName: "Twitch", ChannelURL: "https://www.twitch.tv/{username}", Local: true},
 		{Name: "kick", DisplayName: "Kick", ChannelURL: "https://kick.com/{username}", Local: true},
-		{Name: "chaturbate", DisplayName: "Chaturbate", ChannelURL: "https://chaturbate.com/{username}/", Local: true},
+		vlconfig.WithEmbeddedLogin(vlconfig.Platform{Name: "chaturbate", DisplayName: "Chaturbate", ChannelURL: "https://chaturbate.com/{username}/", Local: true}),
 	}
 }
 
 type Runner func(context.Context, ...string) ([]byte, []byte, error)
+type CookieRunner func(context.Context, []byte, ...string) ([]byte, []byte, error)
 
-type Resolver struct {
-	Run   Runner
-	slots chan struct{}
+type CookieStore interface {
+	Get(string) (platformauth.Session, bool)
 }
 
-func New() *Resolver { return &Resolver{Run: run, slots: make(chan struct{}, 2)} }
+type AvatarSource interface {
+	Avatar(context.Context, streamer.StreamerKey) string
+}
+
+type Resolver struct {
+	Run            Runner
+	RunWithCookies CookieRunner
+	Cookies        CookieStore
+	Avatars        AvatarSource
+	slots          chan struct{}
+}
+
+func New(stores ...CookieStore) *Resolver {
+	r := &Resolver{Run: run, RunWithCookies: runWithCookies, Avatars: NewAvatarCache(vlconfig.DefaultCacheFilePath("avatars")), slots: make(chan struct{}, 2)}
+	if len(stores) > 0 {
+		r.Cookies = stores[0]
+	}
+	return r
+}
 
 // limitedBuffer prevents a malformed extractor response from exhausting RAM.
 type limitedBuffer struct{ bytes.Buffer }
@@ -143,21 +161,44 @@ func run(ctx context.Context, args ...string) ([]byte, []byte, error) {
 	return out.Bytes(), stderr.Bytes(), err
 }
 
-func (r *Resolver) Check(ctx context.Context, key streamer.StreamerKey, fresh bool) (streamer.StreamerState, error) {
+func (r *Resolver) Check(ctx context.Context, key streamer.StreamerKey, fresh bool) (state streamer.StreamerState, checkErr error) {
 	page, err := ChannelURL(key)
 	if err != nil {
 		return streamer.StreamerState{}, err
 	}
 	ctx, cancel := context.WithTimeout(ctx, 50*time.Second)
 	defer cancel()
+	state = streamer.StreamerState{StreamerRef: streamer.StreamerRef{StreamerKey: key}, Status: streamer.StatusOffline}
+	defer func() {
+		if r.Avatars != nil {
+			state.AvatarURL = r.Avatars.Avatar(ctx, key)
+		}
+	}()
 	select {
 	case r.slots <- struct{}{}:
 		defer func() { <-r.slots }()
 	case <-ctx.Done():
 		return streamer.StreamerState{}, ctx.Err()
 	}
-	out, stderr, err := r.Run(ctx, "--ignore-config", "--no-remote-components", "--js-runtimes", "bun", "--no-playlist", "--skip-download", "--dump-single-json", "--no-warnings", "--socket-timeout", "15", "--retries", "1", "--", page)
-	state := streamer.StreamerState{StreamerRef: streamer.StreamerRef{StreamerKey: key}, Status: streamer.StatusOffline}
+	args := []string{"--ignore-config", "--no-cache-dir", "--no-remote-components", "--js-runtimes", "bun", "--no-playlist", "--skip-download", "--dump-single-json", "--no-warnings", "--socket-timeout", "15", "--retries", "1", "--", page}
+	var out, stderr []byte
+	if key.Platform == "chaturbate" && r.Cookies != nil {
+		if session, ok := r.Cookies.Get("chaturbate"); ok {
+			jar, jarErr := chaturbateCookies(session.Cookies, time.Now())
+			if jarErr != nil {
+				return state, jarErr
+			}
+			if len(jar) > 0 {
+				out, stderr, err = r.RunWithCookies(ctx, jar, args...)
+			} else {
+				out, stderr, err = r.Run(ctx, args...)
+			}
+		} else {
+			out, stderr, err = r.Run(ctx, args...)
+		}
+	} else {
+		out, stderr, err = r.Run(ctx, args...)
+	}
 	if ctx.Err() != nil {
 		return state, ctx.Err()
 	}
@@ -216,17 +257,29 @@ func decode(key streamer.StreamerKey, raw []byte) (streamer.StreamerState, error
 		}
 		s.Streams = append(s.Streams, stream.Stream{URL: f.URL, QualityID: f.ID, ResWidth: f.Width, ResHeight: f.Height, Format: stream.FormatHLS})
 		if len(s.Headers) == 0 {
-			s.Headers = f.Headers
+			s.Headers = mediaHeaders(f.Headers)
 		}
 	}
 	if len(s.Streams) == 0 {
 		return s, errors.New("live stream has no muxed HLS format supported by the local recorder")
 	}
 	if len(s.Headers) == 0 {
-		s.Headers = info.Headers
+		s.Headers = mediaHeaders(info.Headers)
 	}
 	s.Status = streamer.StatusLive
 	s.DisplayName = info.Uploader
 	s.LiveMetadata = streamer.LiveMetadata{Platform: key.Platform, Title: info.Title, DisplayName: info.Uploader, StartedAt: info.Release}
 	return s, nil
+}
+
+// Never relay extractor credentials into stream state or arbitrary CDN requests.
+func mediaHeaders(in map[string]string) map[string]string {
+	out := make(map[string]string)
+	for k, v := range in {
+		switch strings.ToLower(k) {
+		case "user-agent", "referer", "origin", "accept", "accept-language":
+			out[k] = v
+		}
+	}
+	return out
 }

@@ -609,3 +609,10 @@ func SetLocalPlatforms(p []Platform) {
 	defer platformsMu.Unlock()
 	platforms = slices.Clone(p)
 }
+
+// WithEmbeddedLogin adds only the trusted, built-in cookie domain descriptor.
+// Callers opt in individually when their local extractor supports that login.
+func WithEmbeddedLogin(p Platform) Platform {
+	p.Login = embeddedLogins[p.Name]
+	return p
+}

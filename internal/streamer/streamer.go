@@ -2,6 +2,7 @@ package streamer
 
 import (
 	"log/slog"
+	"strings"
 
 	"github.com/vodlabs-io/recorder/internal/cookiemint"
 	"github.com/vodlabs-io/recorder/internal/recording"
@@ -81,7 +82,11 @@ func (s StreamerState) LogValue() slog.Value {
 		attrs = append(attrs, slog.String("display_name", s.DisplayName))
 	}
 	if s.AvatarURL != "" {
-		attrs = append(attrs, slog.String("avatar_url", s.AvatarURL))
+		avatar := s.AvatarURL
+		if strings.HasPrefix(avatar, "data:image/") {
+			avatar = "[local avatar]"
+		}
+		attrs = append(attrs, slog.String("avatar_url", avatar))
 	}
 	if s.LastLiveStart != 0 {
 		attrs = append(attrs, slog.Int64("last_live_start", s.LastLiveStart))

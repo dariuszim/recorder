@@ -7,11 +7,14 @@ Personal Docker / Unraid fork of [VodLabs Recorder](https://github.com/vodlabs-i
 - No VodLabs registration, cloud connection, shared checks, account linking,
   Sharing, Sentry reports or automatic upstream binary updates.
 - Web playback allows the local blob URLs needed by HLS and preview tracks.
+- Chaturbate avatars are cached locally; optional Chaturbate cookies stay
+  encrypted and are used only for local, domain-scoped platform requests.
 
 The recorder connects directly to the platforms and their media CDNs to check
 and download streams. It does not work without those connections. Initial
-support covers **public, muxed HLS broadcasts**; login-restricted streams,
-DRM and separate DASH video/audio are outside this first version. Extractor
+support covers **muxed HLS broadcasts**. Optional cookie login is supported
+for Chaturbate; other platforms currently use public streams. DRM and separate
+DASH video/audio are outside this version. Extractor
 support can change when a platform changes its site.
 
 ## Run your own image

@@ -96,8 +96,9 @@ export function WelcomeDialog() {
                 and saves broadcasts on this machine. Keep it running to catch streams.
               </p>
               <p>
-                This local fork records public streams. It does not connect to
-                VodLabs, send error reports or run shared checks for other users.
+                Optional Chaturbate logins stay encrypted on this machine. This fork
+                does not connect to VodLabs, send error reports or run shared
+                checks for other users.
               </p>
               <p>
                 <Button

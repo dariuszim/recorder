@@ -1,0 +1,1 @@
+{"id":"example","title":"example","thumbnail":"https://roomimg.stream.highwebmedia.com/ri/example.jpg","is_live":true,"age_limit":18,"formats":[{"url":"https://edge.example/live/example.m3u8","format_id":"hls-720","protocol":"m3u8_native","width":1280,"height":720,"vcodec":"avc1","acodec":"mp4a.40.2"}]}

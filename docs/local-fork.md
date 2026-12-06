@@ -15,8 +15,11 @@ Account linking and Sharing controllers are never started. Sentry initialization
 is disabled, including DSN environment overrides. Automatic binary downloads
 and update checks reject calls, and `vod doctor` skips cloud/update probes.
 The browser's CSP permits local media and blob URLs but blocks external
-image, script and network loads. Old cached external avatars therefore do not
-load. Explicit external links in the inherited About screen open websites
+image, script and network loads. Chaturbate avatars are downloaded by the
+NAS from the platform's thumbnail CDN, resized to small JPEGs, cached under
+`/cache/avatars` and delivered as inline images through authenticated local
+state. The browser never contacts that CDN. Existing external avatar URLs
+remain blocked. Explicit external links in the inherited About screen open websites
 only when clicked.
 
 This means no third-party task queue can use your connection for shared checks.
@@ -106,8 +109,24 @@ video IDs are stored in a reversible lowercase hex form to preserve their
 case through the original case-insensitive keys. Prefer @handle URLs for
 readable channel names and correct links in the inherited UI.
 
-The first version uses public streams. Stored platform-login cookies from the
-original application are not exported or passed to yt-dlp. A platform's CAPTCHA,
+YouTube, Twitch and Kick currently use public streams. Chaturbate supports a
+locally stored login: open **Accounts → Chaturbate → Add cookies** and paste
+the Cookie request header from your own signed-in Chaturbate browser tab.
+A `sessionid` cookie is required. The recorder stores the login encrypted in
+`/config`; values are never exposed in status responses or logs. For checks,
+it gives yt-dlp a domain-scoped, HTTPS-only Netscape jar in Linux anonymous
+memory (`memfd`), never a plaintext disk file or command-line cookie value.
+Removing the login makes subsequent checks signed out. Re-paste a fresh header
+when the session expires. This does not bypass restrictions or grant access
+beyond what that Chaturbate account can watch.
+
+Avatars use no cookies. Their cached copies can also appear for offline
+channels; an unavailable thumbnail keeps the previous cached image. Requests
+are limited to Chaturbate's fixed thumbnail CDN and never to an arbitrary URL.
+Cookie-backed extraction requires Linux/Docker; other development platforms
+continue to support signed-out checks.
+
+A platform's CAPTCHA,
 IP restriction or bot challenge can still prevent recording. An extraction
 failure remains an error; it is not silently treated as an offline broadcast.
 Update yt-dlp by changing its pinned release and hashes in Dockerfile and
