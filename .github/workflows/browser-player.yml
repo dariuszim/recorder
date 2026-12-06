@@ -1,0 +1,77 @@
+name: Publish browser playback fix
+
+on:
+  push:
+    branches: [browser-player-fix]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: browser-player-image
+  cancel-in-progress: true
+
+jobs:
+  image:
+    if: github.repository == 'dariuszim/recorder' && github.ref == 'refs/heads/browser-player-fix'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+    env:
+      IMAGE: ghcr.io/dariuszim/recorder-local
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+
+      # Use the original release version, as scripts/build.sh does. The
+      # upstream service requires it; no custom local-fork version is used.
+      - name: Read original release version
+        id: version
+        run: |
+          tag="$(git describe --tags --abbrev=0 --match 'v[0-9]*')"
+          echo "version=${tag#v}" >> "$GITHUB_OUTPUT"
+
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+
+      - name: Build original image with playback fix
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: .
+          platforms: linux/amd64
+          load: true
+          tags: recorder-player-check:current
+          build-args: |
+            VERSION=${{ steps.version.outputs.version }}
+            COMMIT=${{ github.sha }}
+          secrets: |
+            github_token=${{ github.token }}
+          cache-from: type=gha,scope=browser-player
+          cache-to: type=gha,scope=browser-player,mode=max
+
+      - name: Minimal binary check
+        run: docker run --rm --entrypoint /usr/local/bin/vod recorder-player-check:current --version
+
+      - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ github.token }}
+
+      - name: Publish update for Unraid
+        env:
+          COMMIT: ${{ github.sha }}
+        run: |
+          set -euo pipefail
+          for tag in "sha-$COMMIT" player-fix latest; do
+            docker tag recorder-player-check:current "$IMAGE:$tag"
+            docker push "$IMAGE:$tag"
+          done
+          {
+            echo "Original upstream with browser playback fix only."
+            echo "Image: \`$IMAGE:latest\` (also \`$IMAGE:player-fix\`)."
+            echo "Original version: ${{ steps.version.outputs.version }}"
+            echo "Commit: $COMMIT"
+          } >> "$GITHUB_STEP_SUMMARY"

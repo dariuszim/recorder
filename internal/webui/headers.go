@@ -3,7 +3,7 @@ package webui
 import "net/http"
 
 const csp = "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; " +
-	"img-src 'self' data: https:; media-src 'self'; connect-src 'self'; object-src 'none'; " +
+	"img-src 'self' data: https: blob:; media-src 'self' blob:; worker-src 'self' blob:; connect-src 'self'; object-src 'none'; " +
 	"base-uri 'none'; form-action 'self'; frame-ancestors 'none'"
 
 // securityHeaders sets the headers every response carries.
