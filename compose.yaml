@@ -1,21 +1,20 @@
 # VodLabs Recorder in Docker. See docs/docker.md.
 #
-#   docker compose up -d
+#   docker compose pull && docker compose up -d
 #   docker compose exec recorder vod web url
 #
 # Then open the printed link. The Web UI is reachable from your network and
 # needs that sign-in link; never forward its port from the internet.
 services:
   recorder:
-    build: .
-    image: recorder-local:latest
-    container_name: vodlabs-recorder
+    image: ghcr.io/dariuszim/recorder-local:latest
+    container_name: vodrecorder-local
     restart: unless-stopped
     # The user the recorder runs as, and owns its files as. Set PUID and PGID
     # in a .env file beside this one to your own (`id -u`, `id -g`).
     user: "${PUID:-1000}:${PGID:-1000}"
     ports:
-      - "8080:8080"
+      - "${WEB_PORT:-18080}:8080"
     environment:
       TZ: ${TZ:-Europe/Warsaw}
     volumes:

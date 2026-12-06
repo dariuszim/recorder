@@ -25,6 +25,17 @@ channels. Platforms/CDNs are the only intended runtime internet traffic.
 DNS and any proxy/VPN configured by the host retain their normal role.
 Image builds fetch dependencies from their upstream repositories.
 
+## Install and update from GitHub
+
+The preferred image is `ghcr.io/dariuszim/recorder-local:latest`, built and
+published by this fork's GitHub Actions after all checks pass. Both linux/amd64
+and linux/arm64 are published. Use Unraid's Repository field to select it,
+then Check for Updates → Update to install subsequent versions without a
+terminal. See [the step-by-step guide](unraid-updates.md).
+
+The runtime still has cloud access and automatic binary replacement disabled;
+Unraid updates the container image and retains its persistent mounts.
+
 ## Build and run on Unraid
 
 Use a new config directory for the first run; do not overwrite the original
@@ -59,9 +70,11 @@ network, WebUI `http://[IP]:[PORT:8080]`, port 8080, the three mounts above and
 extra parameters `--user 99:100 --read-only --cap-drop ALL --security-opt
 no-new-privileges --stop-timeout 120`.
 
-Alternatively, use this repository's `compose.yaml`. Set PUID=99 and PGID=100
-in `.env`, use absolute share paths for the two bind mounts, and run
-`docker compose up -d --build`. Named cache volumes are writable for arbitrary
+Alternatively, use this repository's `compose.yaml` for the published image.
+Set PUID=99 and PGID=100 in `.env`, use absolute share paths for the two bind
+mounts, and run `docker compose pull && docker compose up -d`. The host port
+defaults to 18080; set WEB_PORT to change it. For a source build, add
+`-f compose.yaml -f compose.build.yaml` and use `up -d --build`. Named cache volumes are writable for arbitrary
 UIDs. The upstream daemon's authentication and Range requests are retained.
 
 ## Importing the prepared image

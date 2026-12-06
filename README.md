@@ -17,12 +17,22 @@ support can change when a platform changes its site.
 ## Run your own image
 
 ```sh
-docker compose up -d --build
+docker compose pull
+docker compose up -d
 docker compose exec recorder vod web url
 ```
 
 Open the sign-in link using your NAS address instead of localhost.
-The Compose file builds **this checkout**, not the original upstream image.
+The Compose file uses this fork's published image:
+`ghcr.io/dariuszim/recorder-local:latest`.
+
+For Unraid, edit your existing `vodrecorder-local` container once and set its
+Repository to that image. After changes pass GitHub Actions, use Unraid's
+**Check for Updates → Update**. Configuration and recording mounts are kept.
+See [updating through GitHub and Unraid](docs/unraid-updates.md).
+
+For a local source build, run
+`docker compose -f compose.yaml -f compose.build.yaml up -d --build`.
 
 See [Unraid setup, privacy and limitations](docs/local-fork.md) and the
 [planned recording editor](docs/recording-editor-plan.md).
