@@ -30,6 +30,8 @@ jobs:
       - name: Read original release version
         id: version
         run: |
+          # A fork does not inherit newly published upstream tags on checkout.
+          git fetch --tags --no-recurse-submodules https://github.com/vodlabs-io/recorder.git
           tag="$(git describe --tags --abbrev=0 --match 'v[0-9]*')"
           echo "version=${tag#v}-local.1" >> "$GITHUB_OUTPUT"
 
