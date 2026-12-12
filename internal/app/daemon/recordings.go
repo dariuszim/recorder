@@ -601,6 +601,8 @@ func (a *App) CancelMoves(ctx context.Context, key *streamer.StreamerKey) (int, 
 // it a failure leaves the session whole, after it the session is gone whatever
 // the erase does, and the journal finishes the erase at the next start.
 func (a *App) DeleteVOD(ctx context.Context, dir string, opts vlapi.DeleteOptions) error {
+	a.vodEditMu.Lock()
+	defer a.vodEditMu.Unlock()
 	session, ok := a.vodIndex.Find(ctx, dir)
 	if !ok {
 		return fmt.Errorf("%w: not an archived session: %s", vlapi.ErrNotFound, dir)

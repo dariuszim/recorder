@@ -26,6 +26,7 @@ import {
   FolderOpen,
   Loader2,
   TriangleAlert,
+  Trash2,
 } from "lucide-react"
 import {
   copyText,
@@ -41,9 +42,26 @@ import {
   sessionTime,
   spanSec,
 } from "./format"
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from "@/components/ui/alert-dialog"
+import { playerStore } from "@/lib/play-vod"
 import { ContactSheet } from "./contact-sheet"
 import { LazyThumb } from "./lazy-thumb"
-import { canDownloadVODs, canPlayVODs, downloadVOD, playVOD, useDefaultPlayer } from "@/lib/play-vod"
+import {
+  canDownloadVODs,
+  canPlayVODs,
+  downloadVOD,
+  playVOD,
+  useDefaultPlayer,
+} from "@/lib/play-vod"
 
 type Props = {
   // The session to describe, or null when the sheet is closed. Held by the
@@ -56,6 +74,7 @@ type Props = {
   // the Location section names it for what it is.
   readOnly: boolean
   onOpenChange: (open: boolean) => void
+  onFileDeleted: () => void
   // When cleanup is expected to delete it, if within a week.
   due?: RetentionForecast
 }
@@ -170,6 +189,7 @@ export function RecordingInfoSheet({
   readOnly,
   onOpenChange,
   due,
+  onFileDeleted,
 }: Props) {
   return (
     <Sheet open={s !== null} onOpenChange={onOpenChange}>
@@ -178,10 +198,19 @@ export function RecordingInfoSheet({
           rather than leaving both max-widths to fight in the cascade. */}
       <SheetContent
         side="right"
-        className="data-[side=right]:sm:max-w-md"
+        className="data-[side=right]:w-full data-[side=right]:sm:max-w-md"
         aria-describedby={undefined}
       >
-        {s && <InfoBody s={s} canOpen={canOpen} readOnly={readOnly} due={due} />}
+        {s && (
+          <InfoBody
+            s={s}
+            canOpen={canOpen}
+            readOnly={readOnly}
+            due={due}
+            onFileDeleted={onFileDeleted}
+            onPlay={() => onOpenChange(false)}
+          />
+        )}
       </SheetContent>
     </Sheet>
   )
@@ -192,11 +221,15 @@ function InfoBody({
   canOpen,
   readOnly,
   due,
+  onFileDeleted,
+  onPlay,
 }: {
   s: VOD
   canOpen: boolean
   readOnly: boolean
   due?: RetentionForecast
+  onFileDeleted: () => void
+  onPlay: () => void
 }) {
   const files = s.files ?? []
   const busy = s.state !== "ready"
@@ -204,7 +237,9 @@ function InfoBody({
   const player = useDefaultPlayer()
   const canDownload = canDownloadVODs()
   const playable = canPlay && !busy && files.length > 0
-  const channelURL = s.username ? streamerChannelURL(s.platform, s.username) : null
+  const channelURL = s.username
+    ? streamerChannelURL(s.platform, s.username)
+    : null
 
   const span = spanSec(s)
   const gap = gapSec(s)
@@ -230,23 +265,37 @@ function InfoBody({
             height of zero, so without it a panel whose content overflows
             squashes the thumbnail to a strip instead of scrolling. */}
         {!busy && files.length > 0 ? (
-          <ContactSheet dir={s.dir} thumbFile={files[0].name} thumbSession={files.length > 1} />
+          <ContactSheet
+            dir={s.dir}
+            thumbFile={files[0].name}
+            thumbSession={files.length > 1}
+          />
         ) : (
           <div className="shrink-0 overflow-hidden rounded-lg border">
-            <LazyThumb dir={s.dir} file={files.length > 0 ? files[0].name : null} />
+            <LazyThumb
+              dir={s.dir}
+              file={files.length > 0 ? files[0].name : null}
+            />
           </div>
         )}
 
         {busy && (
           <div className="flex flex-col gap-1.5">
             <StateBadge s={s} />
-            {detail && <p className="text-xs text-muted-foreground">{detail}</p>}
+            {detail && (
+              <p className="text-xs text-muted-foreground">{detail}</p>
+            )}
           </div>
         )}
 
         <div className="flex flex-wrap gap-2">
           {playable && (
-            <Button onClick={() => playVOD(s.dir, files[0].name, playerTitles(s, files[0].name))}>
+            <Button
+              onClick={() => {
+                onPlay()
+                playVOD(s.dir, files[0].name, playerTitles(s, files[0].name))
+              }}
+            >
               <Clapperboard className="h-4 w-4" />
               Play{files.length > 1 && player === "os" ? " part 1" : ""}
             </Button>
@@ -286,7 +335,9 @@ function InfoBody({
           // — often several times over a long one — and each title is stamped
           // with when the recorder first saw it, which is also roughly where in
           // the recording it starts.
-          <Section title={titles.length === 1 ? "Stream title" : "Stream titles"}>
+          <Section
+            title={titles.length === 1 ? "Stream title" : "Stream titles"}
+          >
             {titles.length === 1 ? (
               <p className="text-sm break-words">{titles[0].text}</p>
             ) : (
@@ -342,7 +393,7 @@ function InfoBody({
               <p className="flex gap-1.5 text-xs text-muted-foreground">
                 <TriangleAlert className="mt-px h-3.5 w-3.5 shrink-0 text-amber-600 dark:text-amber-500" />
                 <span>
-                  Some footage could not be recorded due to an upstream pause or network lag.
+                  This time span includes footage that was not recorded or parts that were deleted.
                 </span>
               </p>
             </>
@@ -356,45 +407,71 @@ function InfoBody({
                 const openable = canPlay && !busy
                 return (
                   <div key={f.name} className="flex items-center">
-                  <button
-                    type="button"
-                    disabled={!openable}
-                    onClick={() => playVOD(s.dir, f.name, playerTitles(s, f.name))}
-                    className={cn(
-                      "flex min-w-0 flex-1 items-center gap-2 px-2.5 py-2 text-left text-xs",
-                      openable && "cursor-pointer hover:bg-accent",
-                    )}
-                    title={
-                      !openable
-                        ? f.name
-                        : canOpen
-                          ? `Open in video player (${f.name})`
-                          : `Play ${f.name}`
-                    }
-                  >
-                    <Film className="h-3.5 w-3.5 shrink-0 text-muted-foreground" />
-                    <span className="min-w-0 flex-1 truncate font-mono">{f.name}</span>
-                    <span className="flex shrink-0 items-center gap-2.5 tabular-nums text-muted-foreground">
-                      <span className="min-w-14 text-right">
-                        {formatTimeOfDay(f.start)}
-                      </span>
-                      <span className="min-w-12 text-right">
-                        {formatDurationSec(f.duration_sec)}
-                      </span>
-                      <span className="min-w-14 text-right">{formatBytes(f.bytes)}</span>
-                    </span>
-                  </button>
-                  {canDownload && !busy && (
-                    <Button
-                      variant="ghost"
-                      size="icon"
-                      className="mr-1 h-7 w-7 shrink-0"
-                      title={`Download ${f.name}`}
-                      onClick={() => downloadVOD(s.dir, f.name)}
+                    <button
+                      type="button"
+                      disabled={!openable}
+                      onClick={() => {
+                        onPlay()
+                        playVOD(s.dir, f.name, playerTitles(s, f.name))
+                      }}
+                      className={cn(
+                        "flex min-w-0 flex-1 items-center gap-2 px-2.5 py-2 text-left text-xs",
+                        openable && "cursor-pointer hover:bg-accent",
+                      )}
+                      title={
+                        !openable
+                          ? f.name
+                          : canOpen
+                            ? `Open in video player (${f.name})`
+                            : `Play ${f.name}`
+                      }
                     >
-                      <Download className="h-3.5 w-3.5" />
-                    </Button>
-                  )}
+                      <Film className="h-3.5 w-3.5 shrink-0 text-muted-foreground" />
+                      <span className="min-w-0 flex-1 truncate font-mono">
+                        {f.name}
+                      </span>
+                      <span className="flex shrink-0 items-center gap-2.5 tabular-nums text-muted-foreground">
+                        <span className="hidden min-w-14 text-right sm:block">
+                          {formatTimeOfDay(f.start)}
+                        </span>
+                        <span className="min-w-12 text-right">
+                          {formatDurationSec(f.duration_sec)}
+                        </span>
+                        <span className="min-w-14 text-right">
+                          {formatBytes(f.bytes)}
+                        </span>
+                      </span>
+                    </button>
+                    {canDownload && !busy && (
+                      <Button
+                        variant="ghost"
+                        size="icon"
+                        className="mr-1 h-7 w-7 shrink-0"
+                        title={`Download ${f.name}`}
+                        onClick={() => downloadVOD(s.dir, f.name)}
+                      >
+                        <Download className="h-3.5 w-3.5" />
+                      </Button>
+                    )}
+                    <DeletePartButton
+                      session={s}
+                      file={f.name}
+                      bytes={f.bytes}
+                      disabledReason={
+                        readOnly
+                          ? "Scan folder is read-only"
+                          : busy
+                            ? "Recording is still being processed"
+                            : files.length < 2
+                              ? "Use Delete recording to remove the only file"
+                              : (s.protected_by?.length ?? 0) > 0
+                                ? "Remove recording protection before deleting a part"
+                                : f.missing
+                                  ? "File is already missing from disk"
+                                  : undefined
+                      }
+                      onDeleted={onFileDeleted}
+                    />
                   </div>
                 )
               })}
@@ -414,7 +491,9 @@ function InfoBody({
           {/* The path wraps rather than truncates: it is the thing people come
               to this panel to read off, and a nested archive path is long. */}
           <div className="flex items-start gap-1 rounded-md bg-muted px-2.5 py-2">
-            <span className="min-w-0 flex-1 font-mono text-xs break-all">{s.dir}</span>
+            <span className="min-w-0 flex-1 font-mono text-xs break-all">
+              {s.dir}
+            </span>
             <CopyButton text={s.dir} label="Copy folder path" />
           </div>
           <Row
@@ -448,13 +527,103 @@ function InfoBody({
             // layout and file mtimes, so blanks and rough times here are the
             // expected result rather than a fault worth chasing.
             <p className="text-xs text-muted-foreground">
-              This folder has no session manifest. The streamer, platform and times
-              above were recovered from the folder layout and file timestamps, so some
-              may be missing or approximate.
+              This folder has no session manifest. The streamer, platform and
+              times above were recovered from the folder layout and file
+              timestamps, so some may be missing or approximate.
             </p>
           )}
         </Section>
       </div>
+    </>
+  )
+}
+
+function DeletePartButton({
+  session,
+  file,
+  bytes,
+  disabledReason,
+  onDeleted,
+}: {
+  session: VOD
+  file: string
+  bytes: number
+  disabledReason?: string
+  onDeleted: () => void
+}) {
+  const [open, setOpen] = useState(false)
+  const [deleting, setDeleting] = useState(false)
+  const [error, setError] = useState<string | null>(null)
+  async function remove() {
+    setDeleting(true)
+    setError(null)
+    try {
+      await getDaemonClient().deleteVOD(session.dir, { file })
+      if (playerStore.getState().dir === session.dir)
+        playerStore.setState({ open: false })
+      setOpen(false)
+      onDeleted()
+    } catch (e) {
+      setError(e instanceof Error ? e.message : String(e))
+    } finally {
+      setDeleting(false)
+    }
+  }
+  return (
+    <>
+      <Button
+        variant="ghost"
+        size="icon"
+        className="mr-1 h-8 w-8 shrink-0 text-destructive hover:text-destructive"
+        aria-label={`Delete ${file}`}
+        title={disabledReason ?? `Delete ${file}`}
+        disabled={!!disabledReason}
+        onClick={() => {
+          setError(null)
+          setOpen(true)
+        }}
+      >
+        <Trash2 className="h-3.5 w-3.5" />
+      </Button>
+      <AlertDialog
+        open={open}
+        onOpenChange={(value) => {
+          if (!deleting) setOpen(value)
+        }}
+      >
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>Delete this recording part?</AlertDialogTitle>
+            <AlertDialogDescription>
+              <span className="font-medium text-foreground break-all">
+                {file}
+              </span>{" "}
+              ({formatBytes(bytes)}) will be permanently deleted. The other
+              parts will stay in the archive. This cannot be undone.
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          {error && (
+            <p role="alert" className="text-sm text-destructive">
+              {error}
+            </p>
+          )}
+          <AlertDialogFooter>
+            <AlertDialogCancel disabled={deleting}>Cancel</AlertDialogCancel>
+            <AlertDialogAction
+              variant="destructive"
+              disabled={deleting}
+              onClick={() => void remove()}
+            >
+              {deleting ? (
+                <Loader2 className="h-4 w-4 animate-spin" />
+              ) : (
+                <Trash2 className="h-4 w-4" />
+              )}
+              {deleting ? "Deleting…" : "Delete part"}
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
     </>
   )
 }

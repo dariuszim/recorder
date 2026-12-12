@@ -1,4 +1,5 @@
 import { lazy, Suspense, useEffect, useState } from "react"
+import { useLocation } from "react-router-dom"
 import { Download, ExternalLink, Loader2 } from "lucide-react"
 import {
   Dialog,
@@ -9,7 +10,13 @@ import {
 } from "@/components/ui/dialog"
 import { Button } from "@/components/ui/button"
 import { getDaemonClient, type RecordingStreamUrls } from "@/lib/daemon"
-import { canDownloadVODs, downloadVOD, hasPlayerChoice, playerStore, playVOD } from "@/lib/play-vod"
+import {
+  canDownloadVODs,
+  downloadVOD,
+  hasPlayerChoice,
+  playerStore,
+  playVOD,
+} from "@/lib/play-vod"
 
 const VodPlayer = lazy(() => import("./vod-player"))
 
@@ -21,8 +28,8 @@ type Source = { stream: RecordingStreamUrls } | { file: true }
 // one timeline, starting at the one chosen, or that file alone when the
 // recording holds a file that can't be streamed (WebM). The daemon serves
 // files with Range support, so seeking works either way.
-export function VideoPlayerDialog() {
-  const { dir, file, title, subtitle, open } = playerStore()
+export function RecordingPlayback() {
+  const { dir, file, open } = playerStore()
   const client = getDaemonClient()
   const [source, setSource] = useState<Source | null>(null)
 
@@ -46,51 +53,71 @@ export function VideoPlayerDialog() {
     }
   }, [client, dir, file, open])
 
-
   return (
-    <Dialog
-      open={open}
-      onOpenChange={(o) => playerStore.setState({ open: o })}
-    >
+    <Suspense fallback={<PlayerPlaceholder />}>
+      {!source ? (
+        <PlayerPlaceholder />
+      ) : "stream" in source ? (
+        <VodPlayer stream={source.stream} src="" />
+      ) : (
+        <VodPlayer
+          src={client.mediaUrl(dir, file)}
+          track={client.previewTrackUrl(dir, file) || undefined}
+        />
+      )}
+    </Suspense>
+  )
+}
+
+export function PlayerActions() {
+  const { dir, file } = playerStore()
+  return (
+    <div className="flex justify-end gap-2">
+      {hasPlayerChoice() && (
+        <Button
+          variant="outline"
+          onClick={() => {
+            playerStore.setState({ open: false })
+            playVOD(dir, file, { player: "os" })
+          }}
+        >
+          <ExternalLink className="h-4 w-4" />
+          Open {file} in system player
+        </Button>
+      )}
+      {canDownloadVODs() && (
+        <Button variant="outline" onClick={() => downloadVOD(dir, file)}>
+          <Download className="h-4 w-4" />
+          Download {file}
+        </Button>
+      )}
+    </div>
+  )
+}
+
+export function VideoPlayerDialog() {
+  const { dir, file, title, subtitle, open } = playerStore()
+  const { pathname } = useLocation()
+  // Archive owns the large inline player; other screens retain the dialog.
+  if (pathname === "/vods") return null
+  return (
+    <Dialog open={open} onOpenChange={(o) => playerStore.setState({ open: o })}>
       <DialogContent className="sm:max-w-4xl">
         <DialogHeader className="min-w-0 gap-0.5 pr-8">
-          <DialogTitle className="line-clamp-2 break-words text-base" title={title}>
+          <DialogTitle
+            className="line-clamp-2 break-words text-base"
+            title={title}
+          >
             {title}
           </DialogTitle>
-          {subtitle && <DialogDescription className="truncate">{subtitle}</DialogDescription>}
+          {subtitle && (
+            <DialogDescription className="truncate">
+              {subtitle}
+            </DialogDescription>
+          )}
         </DialogHeader>
-        <Suspense fallback={<PlayerPlaceholder />}>
-          {!source ? (
-            <PlayerPlaceholder />
-          ) : "stream" in source ? (
-            <VodPlayer stream={source.stream} src="" />
-          ) : (
-            <VodPlayer
-              src={client.mediaUrl(dir, file)}
-              track={client.previewTrackUrl(dir, file) || undefined}
-            />
-          )}
-        </Suspense>
-        <div className="flex justify-end gap-2">
-          {hasPlayerChoice() && (
-            <Button
-              variant="outline"
-              onClick={() => {
-                playerStore.setState({ open: false })
-                playVOD(dir, file, { player: "os" })
-              }}
-            >
-              <ExternalLink className="h-4 w-4" />
-              Open {file} in system player
-            </Button>
-          )}
-          {canDownloadVODs() && (
-            <Button variant="outline" onClick={() => downloadVOD(dir, file)}>
-              <Download className="h-4 w-4" />
-              Download {file}
-            </Button>
-          )}
-        </div>
+        <RecordingPlayback key={`${dir}/${file}`} />
+        <PlayerActions />
       </DialogContent>
     </Dialog>
   )
@@ -98,7 +125,7 @@ export function VideoPlayerDialog() {
 
 function PlayerPlaceholder() {
   return (
-    <div className="flex aspect-video w-full items-center justify-center rounded-md bg-black">
+    <div className="vod-player-placeholder flex aspect-video w-full items-center justify-center rounded-md bg-black">
       <Loader2 className="h-6 w-6 animate-spin text-white/60" />
     </div>
   )

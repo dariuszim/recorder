@@ -419,8 +419,8 @@ const rpc = BrowserView.defineRPC<AppRPCType>({
         const res = await session.request<{ url: string }>(Subjects.vodsMediaBase, {});
         return res.url;
       },
-      deleteVOD: ({ dir, include_protected }) =>
-        session.request<string>(Subjects.vodsDelete, { dir, include_protected, source: "app" }),
+      deleteVOD: ({ dir, file, include_protected }) =>
+        session.request<string>(Subjects.vodsDelete, { dir, file, include_protected, source: "app" }),
       deleteVODs: ({ dirs, include_protected }) =>
         session.request<VODDeleteManyResponse>(
           Subjects.vodsDeleteMany,

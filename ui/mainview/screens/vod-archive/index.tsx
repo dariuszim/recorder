@@ -50,6 +50,7 @@ import {
 } from "./format"
 import { useRecordings } from "@/state/vods"
 import { mergeOutputName, VodCard } from "./vod-card"
+import { ArchivePlayer } from "./archive-player"
 import { RecordingInfoSheet } from "./info-sheet"
 import { retryFailedThumbs } from "./lazy-thumb"
 
@@ -657,9 +658,10 @@ export default function VODArchive() {
       <UnavailableRootsBanner roots={unavailableRoots} />
       <HEVCPlaybackBanner />
       <div className="m-4 flex flex-col gap-4">
+        <ArchivePlayer sessions={sessions} onInfo={onInfo} />
         <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
-          <Tabs value={tab} onValueChange={(v) => setTab((v as TabKey) ?? "all")}>
-            <TabsList>
+          <Tabs className="min-w-0 max-w-full" value={tab} onValueChange={(v) => setTab((v as TabKey) ?? "all")}>
+            <TabsList className="max-w-full overflow-x-auto overflow-y-hidden">
               <TabsTrigger value="all">All <TabCount n={tabCounts.all} /></TabsTrigger>
               <TabsTrigger value="favorites">
                 <Star className="h-3.5 w-3.5" /> Favorites <TabCount n={tabCounts.favorites} />
@@ -922,6 +924,7 @@ export default function VODArchive() {
       <RecordingInfoSheet
         due={infoTarget ? forecast.get(infoTarget.dir) : undefined}
         session={infoTarget}
+        onFileDeleted={() => void refresh({ force: true })}
         canOpen={canOpen}
         readOnly={infoTarget !== null && scanRoots.has(infoTarget.root)}
         onOpenChange={onInfoOpenChange}

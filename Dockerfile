@@ -44,8 +44,8 @@ RUN --mount=type=secret,id=github_token \
 RUN --mount=type=cache,target=/go/pkg/mod \
     --mount=type=cache,target=/root/.cache/go-build \
     if [ "$LOCAL_TESTS" = true ]; then \
-      go test ./internal/cloud ./internal/localplatform ./internal/browsertls ./internal/errreport ./internal/vlupdate ./internal/vlapi ./internal/webui \
-        -run 'TestLocal|TestChaturbate|TestCSPLets|TestInit|TestMatches|TestWrap|TestGuardedBrowser|TestPlatformLogin' -count=1 || exit 1; \
+      go test ./internal/app/daemon ./internal/cloud ./internal/localplatform ./internal/browsertls ./internal/errreport ./internal/vlupdate ./internal/vlapi ./internal/webui \
+        -run 'TestDeleteVODFile|TestDeleteVODRefused|TestLocal|TestChaturbate|TestCSPLets|TestInit|TestMatches|TestWrap|TestGuardedBrowser|TestPlatformLogin' -count=1 || exit 1; \
     fi; \
     for cmd in daemon:vlrecd cli:vod; do \
       CGO_ENABLED=0 GOOS=$TARGETOS GOARCH=$TARGETARCH \

@@ -937,6 +937,8 @@ export type ProtectionRule = {
 export type VODMarkResult = { dir: string; ok: boolean; error?: string };
 
 export type VODDeleteOptions = {
+  // When set, delete only this indexed output file, keeping the recording.
+  file?: string;
   include_protected?: boolean;
   source?: string;
 };

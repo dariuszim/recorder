@@ -29,6 +29,7 @@ import (
 )
 
 type App struct {
+	vodEditMu   sync.Mutex // Serializes manual whole-recording and part deletes.
 	k           *koanf.Koanf
 	cfgMu       sync.RWMutex // Guards the user-facing appCfg fields that config.set live-updates.
 	cfgFileMu   sync.Mutex   // Serializes rewrites of config.toml.

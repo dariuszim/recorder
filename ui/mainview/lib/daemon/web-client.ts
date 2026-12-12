@@ -288,6 +288,7 @@ export class WebDaemonClient implements DaemonClient {
   deleteVOD = (dir: string, opts?: VODDeleteOptions) =>
     this.session.request<string>(Subjects.vodsDelete, {
       dir,
+      file: opts?.file,
       include_protected: opts?.include_protected,
       source: "web",
     })

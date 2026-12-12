@@ -124,7 +124,7 @@ export type AppRPCType = {
       };
       getVodMediaBase: { params: {}; response: string };
       deleteVOD: {
-        params: { dir: string; include_protected?: boolean };
+        params: { dir: string; file?: string; include_protected?: boolean };
         response: string;
       };
       deleteVODs: {

@@ -14,3 +14,18 @@
 .vod-player .media-slider-thumbnail[data-loading][style*="width"] .media-slider-thumbnail-spinner-icon {
   opacity: 0;
 }
+
+/* In Archive the video has the full content width while leaving room below
+   for its title, parts and browsable recording list. Portrait video stays
+   contained rather than stretching the layout. */
+[aria-label="Recording player"] .vod-player,
+[aria-label="Recording player"] .vod-player-placeholder {
+  width: 100%;
+  height: min(62vh, 52vw);
+  min-height: 200px;
+  max-height: 760px;
+  border-radius: 0;
+}
+[aria-label="Recording player"] .vod-player video {
+  object-fit: contain;
+}

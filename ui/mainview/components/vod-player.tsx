@@ -38,13 +38,14 @@ export default function VodPlayer({
             mediaRef={recovery.adapter}
             src={stream.playlist}
             autoPlay
+            muted
             playsInline
           >
             {chapters && <track key={chapters} kind="chapters" src={chapters} default />}
             {thumbnails && <track key={thumbnails} kind="metadata" label="thumbnails" src={thumbnails} default />}
           </HlsJsVideo>
         ) : (
-          <Video key={src} src={src} autoPlay playsInline>
+          <Video key={src} src={src} autoPlay muted playsInline>
             {thumbnails && <track key={thumbnails} kind="metadata" label="thumbnails" src={thumbnails} default />}
           </Video>
         )}

@@ -122,7 +122,8 @@ type DeleteOptions struct {
 }
 
 type vodDeleteRequest struct {
-	Dir string `json:"dir"`
+	Dir  string `json:"dir"`
+	File string `json:"file,omitempty"`
 	DeleteOptions
 }
 
@@ -341,7 +342,20 @@ func (s *Service) handleDeleteVOD(req micro.Request) {
 		respond(req, fail(errInvalidArg, "dir is required"))
 		return
 	}
-	if err := s.vodsCtl.DeleteVOD(context.Background(), r.Dir, r.DeleteOptions); err != nil {
+	var err error
+	if r.File != "" {
+		ctl, ok := s.vodsCtl.(interface {
+			DeleteVODFile(context.Context, string, string, DeleteOptions) error
+		})
+		if !ok {
+			respond(req, fail(errUnavailable, "deleting individual files is unavailable"))
+			return
+		}
+		err = ctl.DeleteVODFile(context.Background(), r.Dir, r.File, r.DeleteOptions)
+	} else {
+		err = s.vodsCtl.DeleteVOD(context.Background(), r.Dir, r.DeleteOptions)
+	}
+	if err != nil {
 		respondVODError(req, err, "delete failed")
 		return
 	}

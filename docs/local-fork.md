@@ -54,3 +54,18 @@ Focused tests cover cloud-free startup/subscriptions/retries, Chaturbate
 cookies and extraction, the extractor-to-HLS recording path, browser TLS
 and private-address rejection, disabled reporting/updates and playback CSP.
 The image workflow checks the daemon CLI, yt-dlp and Bun execute successfully.
+
+
+## Archive player and individual files (local.2)
+
+Selecting a recording in Archive opens a full-width player above the browsable
+recording list. Playback starts muted; sound can be enabled in the player. It retains the existing combined HLS timeline and chapters,
+with buttons to start from any remaining part. Info & files opens the recording
+information panel; each part has a Delete button and a permanent-delete
+confirmation naming that file. Deleting a part stops that recording's player
+and refreshes the archive, duration and size. Other parts keep their names.
+
+Part deletion is refused for busy recordings, protected recordings and
+read-only scan folders. Remove protection first if needed. The last remaining
+file is removed with the existing whole-recording Delete command. Only indexed
+regular media files can be deleted; paths, sidecars and symlinks are refused.
