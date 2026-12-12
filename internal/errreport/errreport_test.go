@@ -43,7 +43,7 @@ func setup(t *testing.T, on bool) *fakeTransport {
 	transport = ft
 	t.Setenv(DSNEnv, "https://key@o1.ingest.us.sentry.io/1")
 	t.Setenv("HOME", "/Users/jane")
-	flush := Init(Options{Component: "daemon", Enabled: &on})
+	flush := initSentry(Options{Component: "daemon", Enabled: &on})
 	t.Cleanup(func() {
 		flush()
 		transport = nil
@@ -238,4 +238,17 @@ func names(as []Attachment) []string {
 		out = append(out, a.Name)
 	}
 	return out
+}
+
+func TestLocalForkNeverInitializesReporting(t *testing.T) {
+	t.Setenv(DSNEnv, "https://key@o1.ingest.us.sentry.io/1")
+	on := true
+	flush := Init(Options{Component: "daemon", Enabled: &on})
+	defer flush()
+	if Available() || Enabled() {
+		t.Fatal("reporting enabled in local fork")
+	}
+	if _, err := SendBugReport(BugReport{Message: "local"}); !errors.Is(err, ErrUnavailable) {
+		t.Fatalf("report accepted: %v", err)
+	}
 }

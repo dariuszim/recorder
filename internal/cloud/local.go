@@ -47,5 +47,9 @@ func (c *Client) checkLocal(ctx context.Context, id streamer.StreamerRef, fresh 
 	if c.local == nil {
 		return streamer.StreamerState{}, errNoLocalSource
 	}
-	return c.local.Check(ctx, id.StreamerKey, fresh)
+	str, err := c.local.Check(ctx, id.StreamerKey, fresh)
+	if c.localOnly && err != nil && c.store != nil && str.AvatarURL != "" {
+		c.store.SetAvatarURL(ctx, id.StreamerKey, str.AvatarURL)
+	}
+	return str, err
 }

@@ -12,6 +12,7 @@ import (
 
 	"github.com/nats-io/nats.go"
 	"github.com/nats-io/nats.go/jetstream"
+	"github.com/vodlabs-io/recorder/internal/localplatform"
 	"github.com/vodlabs-io/recorder/internal/platformauth"
 	"github.com/vodlabs-io/recorder/internal/platformlogin"
 	"github.com/vodlabs-io/recorder/internal/streamer"
@@ -51,6 +52,7 @@ type versionCheckedCallback func(ctx context.Context, u version.Upstream)
 
 // Client manages the NATS connection and cloud API interactions.
 type Client struct {
+	localOnly       bool                        // This fork never starts a cloud connection.
 	nc              *nats.Conn                  // NATS connection
 	localNC         *nats.Conn                  // daemon's local NATS connection (browser-context fetches go through it)
 	parked          parkedChecks                // checks held for a browser context that is not up
@@ -159,6 +161,7 @@ func Init(
 	log := logger.With("func", "Init")
 
 	client := &Client{
+		localOnly:        true,
 		runCtx:           ctx,
 		httpClient:       httpClient,
 		localNC:          localNC,
@@ -170,7 +173,7 @@ func Init(
 		clientVersion:    version.Version,
 		logger:           logger,
 		scraperConfig:    scraperCfg,
-		sharedChecks:     true,
+		sharedChecks:     false,
 		onVersionChecked: onVersionChecked,
 		ResubscribeCh:    make(chan struct{}, 1),
 		ReloadCh:         make(chan struct{}, 1),
@@ -200,20 +203,11 @@ func Init(
 		}
 	}
 
-	if err := client.loadCredentials(); err != nil {
-		log.Info("No existing credentials, registering...")
-		if err := client.register(ctx); err != nil {
-			// Not fatal: come up anyway, publish the reason, and keep retrying
-			// in the background.
-			log.Error("Registration failed; the daemon will keep retrying", "error", err)
-			client.publishRegistration(ctx, registrationState{
-				Error: err.Error(), Attempts: 1,
-			})
-			go client.retryRegistration(ctx)
-			return client, nil
-		}
-	}
-
+	// The local backend has no cloud identity, registration, scraper or
+	// heartbeat. A rejecting transport also guards leftover cloud API paths.
+	client.httpClient = &http.Client{Transport: offlineTransport{}}
+	client.local = localplatform.New(client.cookies)
+	log.Info("Local-only mode: VodLabs connections, shared checks, heartbeat and registration disabled")
 	client.publishRegistration(ctx, registrationState{Registered: true})
 	client.startCloudWork(ctx)
 	return client, nil
@@ -230,13 +224,19 @@ func (c *Client) startCloudWork(ctx context.Context) {
 	go c.handleLagReports(ctx)
 	go c.handleSubscription(ctx)
 	// A no-op until a login for a login-gated platform is stored.
-	go c.runLoginSweep(ctx)
+	if c.localOnly {
+		go c.runLocalPoll(ctx)
+	} else {
+		go c.runLoginSweep(ctx)
+	}
 
 	// Wait for the first subscription cycle to finish. This completes even when
 	// there are no streamers to subscribe to.
 	c.waitInitialSub()
 
-	go c.handleHeartbeat(ctx)
+	if !c.localOnly {
+		go c.handleHeartbeat(ctx)
+	}
 }
 
 func (c *Client) Close() {

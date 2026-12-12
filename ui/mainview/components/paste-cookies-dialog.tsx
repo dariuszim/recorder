@@ -72,7 +72,7 @@ export function PasteCookiesDialog({
           <DialogDescription>
             Paste the <code>Cookie</code> header from a signed-in {name} tab in
             your browser (DevTools → Network → a request → Request Headers →
-            Cookie). It stays on this device and is never uploaded.
+            Cookie). It is stored encrypted by this recorder and sent only to the selected platform.
           </DialogDescription>
         </DialogHeader>
 
@@ -85,7 +85,9 @@ export function PasteCookiesDialog({
           </p>
         )}
 
+        <label htmlFor="platform-cookie-header" className="text-sm font-medium">Cookie header</label>
         <textarea
+          id="platform-cookie-header"
           value={value}
           onChange={(e) => setValue(e.target.value)}
           rows={5}

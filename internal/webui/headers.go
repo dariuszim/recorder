@@ -8,7 +8,7 @@ import "net/http"
 // blob:, so without it the browser refuses every recording that plays as a
 // stream.
 const csp = "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; " +
-	"img-src 'self' data: https:; media-src 'self' blob:; connect-src 'self'; object-src 'none'; " +
+	"img-src 'self' data: blob:; media-src 'self' blob:; worker-src 'self' blob:; connect-src 'self'; object-src 'none'; " +
 	"base-uri 'none'; form-action 'self'; frame-ancestors 'none'"
 
 // securityHeaders sets the headers every response carries.

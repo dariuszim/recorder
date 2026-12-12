@@ -11,6 +11,7 @@ import (
 	"slices"
 	"time"
 
+	"github.com/vodlabs-io/recorder/internal/localplatform"
 	"github.com/vodlabs-io/recorder/internal/streamer"
 	"github.com/vodlabs-io/recorder/internal/vlconfig"
 	"github.com/vodlabs-io/recorder/internal/vlstate"
@@ -315,7 +316,7 @@ func (c *Client) handleSubscription(ctx context.Context) {
 				continue
 			}
 			ids, _ := c.subscriptions.Load().(streamer.StreamerRefs)
-			if _, remote := splitLocal(ids); len(remote) == 0 {
+			if _, remote := splitLocal(ids); c.localOnly || len(remote) == 0 {
 				continue // Nothing keeping the connection alive, skip resubscribe checks
 			}
 			c.mu.RLock()
@@ -360,8 +361,28 @@ func (c *Client) newSubscription(ctx context.Context) (err error) {
 	// a local platform are never named to the cloud: they join the subscribed
 	// set without a round trip.
 	allIDs := slices.Concat(c.streamersFile.AllIDs(), vlstate.GetOneShotList(ctx, c.kv))
+	if c.localOnly {
+		// Normalize URLs locally before building membership; no remote resolver.
+		resolved := make(streamer.StreamerRefs, 0, len(allIDs))
+		for _, id := range allIDs {
+			canonical, err := localplatform.Resolve(id)
+			if err != nil {
+				return fmt.Errorf("local channel %s: %w", id, err)
+			}
+			canonical.URL = id.URL // Normalize needs the original URL-to-key map.
+			resolved = append(resolved, canonical)
+		}
+		c.streamersFile.Normalize(resolved)
+		for i := range resolved {
+			resolved[i].URL = ""
+		}
+		allIDs = resolved
+	}
 	c.askedIDs.Store(allIDs)
 	localIDs, remoteIDs := splitLocal(allIDs)
+	if c.localOnly {
+		localIDs, remoteIDs = allIDs, nil
+	}
 	var subscribedIDs streamer.StreamerRefs
 
 	// Reflect the config's membership in the view docs before the subscribe

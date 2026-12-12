@@ -394,3 +394,36 @@ func TestAccountLoginSetSurvivesStalledNudge(t *testing.T) {
 		}
 	}
 }
+
+func TestChaturbateLoginDropsCookiesFromOtherDomains(t *testing.T) {
+	keyring.MockInit()
+	nc, kv := newTestNATSKV(t)
+	store := platformauth.NewStore(platformauth.WithFilePath(filepath.Join(t.TempDir(), "cookies.json")))
+	logger, err := vllog.NewFileLogger(vlconfig.LoggerConfig{Mode: "off", Level: "error"}, "test")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := Init(nc, vlconfig.AppConfig{}, nil, nil, nil, nil, logger, testSignals(), make(chan streamer.StreamerRef, 4), kv, nil, StreamerFuncs{}, store, nil); err != nil {
+		t.Fatal(err)
+	}
+	result, err := Request[setLoginRequest, platformauth.Status](nc, "platformlogin.set", setLoginRequest{
+		Platform: "chaturbate", Cookies: []platformauth.Cookie{
+			{Name: "sessionid", Value: "cb-test-secret", Domain: ".chaturbate.com"},
+			{Name: "foreign-session", Value: "foreign-test-secret", Domain: "evilchaturbate.com"},
+		},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if result.CookieCount != 1 {
+		t.Fatalf("unexpected cookie count: %d", result.CookieCount)
+	}
+	session, ok := store.Get("chaturbate")
+	if !ok || len(session.Cookies) != 1 || session.Cookies[0].Name != "sessionid" {
+		t.Fatal("foreign cookies reached the stored login")
+	}
+	raw, _ := json.Marshal(result)
+	if strings.Contains(string(raw), "cb-test-secret") || strings.Contains(string(raw), "foreign-test-secret") {
+		t.Fatal("secret exposed in login status")
+	}
+}

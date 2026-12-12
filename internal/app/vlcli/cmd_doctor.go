@@ -78,9 +78,7 @@ func (a *App) runDoctor(ctx context.Context, cmd *cli.Command) error {
 	for _, c := range a.daemonChecks(ctx, target) {
 		add(c)
 	}
-	for _, c := range networkChecks(ctx, a.cfg.BinaryRepo, target) {
-		add(c)
-	}
+	add(doctorCheck{Name: "network", OK: true, Detail: "Local fork: cloud and update connectivity probes disabled"})
 
 	if cmd.Bool("json") {
 		if err := emitJSON(report); err != nil {

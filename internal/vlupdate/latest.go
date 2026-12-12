@@ -13,6 +13,10 @@ import (
 // which GitHub serves as a 302 redirect to /releases/tag/v<X.Y.Z> — no API
 // token required.
 func LatestVersion(ctx context.Context, repo string) (string, error) {
+	return "", fmt.Errorf("automatic updates are disabled in this local fork; rebuild your Docker image")
+}
+
+func latestUpstreamVersion(ctx context.Context, repo string) (string, error) {
 	if repo == "" {
 		return "", fmt.Errorf("binary repo is empty")
 	}

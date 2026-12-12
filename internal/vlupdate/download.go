@@ -22,6 +22,10 @@ import (
 // binary repo, verifies its SHA256 against the published checksums.txt, extracts
 // the binary, and atomically installs it under destDir. Returns the binary path.
 func Download(ctx context.Context, repo string, expectedVersion, destDir string, art artifact) (string, error) {
+	return "", errors.New("binary downloads are disabled in this local fork; rebuild your Docker image")
+}
+
+func downloadUpstream(ctx context.Context, repo string, expectedVersion, destDir string, art artifact) (string, error) {
 	if repo == "" {
 		return "", errors.New("binary repo is empty")
 	}

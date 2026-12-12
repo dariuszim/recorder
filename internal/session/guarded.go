@@ -5,6 +5,7 @@ import (
 	"net/http"
 	"time"
 
+	"github.com/vodlabs-io/recorder/internal/browsertls"
 	"github.com/vodlabs-io/recorder/internal/netguard"
 	"github.com/vodlabs-io/recorder/internal/writer/flv"
 )
@@ -14,7 +15,7 @@ import (
 // public internet (a page can name a playlist, or segments, on this network),
 // save the proxy the environment configures.
 var (
-	guardedHLSClient = &http.Client{Timeout: 10 * time.Second, Transport: guardedTransport()}
+	guardedHLSClient = &http.Client{Timeout: 10 * time.Second, Transport: browsertls.WrapGuarded(guardedTransport())}
 	guardedFLVClient = flv.GuardedClient()
 )
 

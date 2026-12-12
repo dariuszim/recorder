@@ -41,6 +41,9 @@ func (e *APIError) Error() string {
 // Sharing) that live in their own packages, so this package, which the Fleet
 // carries too, holds only the signing.
 func (c *Client) DoSigned(ctx context.Context, method, endpoint, contentType string, body []byte, out any) error {
+	if c.localOnly {
+		return errLocalOnly
+	}
 	if c.isBlocked() {
 		return errBlocked
 	}

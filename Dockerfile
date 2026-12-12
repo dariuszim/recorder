@@ -5,6 +5,8 @@
 #
 # Base images are pinned by digest; Dependabot refreshes the digests.
 
+FROM oven/bun:1.3.11@sha256:0733e50325078969732ebe3b15ce4c4be5082f18c4ac1a0f0ca4839c2e4e42a7 AS js-runtime
+
 # Web UI build. Its output is embedded into the daemon (see web/embed.go), so
 # it runs before the Go build. It is the same on every target, so it runs once,
 # on the build machine's own platform.
@@ -23,6 +25,7 @@ ARG TARGETOS
 ARG TARGETARCH
 ARG VERSION=docker
 ARG COMMIT=unknown
+ARG LOCAL_TESTS=false
 
 WORKDIR /src
 COPY go.mod go.sum ./
@@ -40,12 +43,28 @@ RUN --mount=type=secret,id=github_token \
 # needs no host install and can't drift from the daemon's version.
 RUN --mount=type=cache,target=/go/pkg/mod \
     --mount=type=cache,target=/root/.cache/go-build \
+    if [ "$LOCAL_TESTS" = true ]; then \
+      go test ./internal/cloud ./internal/localplatform ./internal/browsertls ./internal/errreport ./internal/vlupdate ./internal/vlapi ./internal/webui \
+        -run 'TestLocal|TestChaturbate|TestCSPLets|TestInit|TestMatches|TestWrap|TestGuardedBrowser|TestPlatformLogin' -count=1 || exit 1; \
+    fi; \
     for cmd in daemon:vlrecd cli:vod; do \
       CGO_ENABLED=0 GOOS=$TARGETOS GOARCH=$TARGETARCH \
       go build -trimpath -buildvcs=false \
         -ldflags "-s -w -X github.com/vodlabs-io/recorder/internal/version.Version=${VERSION} -X github.com/vodlabs-io/recorder/internal/version.Commit=${COMMIT}" \
         -o /out/${cmd#*:} ./cmd/${cmd%%:*} || exit 1; \
     done
+
+# Standalone yt-dlp includes Python and its extraction dependencies (including
+# YouTube EJS). No runtime downloads or package manager are required.
+RUN set -eu; \
+    case "$TARGETARCH" in \
+      amd64) asset=yt-dlp_linux; sum=babeaad74de6d6457ea026b3934fff8de57e0d65a353d93895957af07c427046 ;; \
+      arm64) asset=yt-dlp_linux_aarch64; sum=08f4e51c5b8ed97db1a9ee4b0a30d4865472223f8ebb8684dc343f726e2cac31 ;; \
+      *) exit 1 ;; \
+    esac; \
+    curl -fsSL --retry 3 "https://github.com/yt-dlp/yt-dlp/releases/download/2026.12.06/$asset" -o /out/yt-dlp; \
+    echo "$sum  /out/yt-dlp" | sha256sum -c -; \
+    chmod 755 /out/yt-dlp
 
 # The runtime stage has no shell, so its folders are made here. /config and
 # /recordings are bind mounts in compose.yaml and belong to the default user.
@@ -64,14 +83,15 @@ ARG VERSION=docker
 ARG COMMIT=unknown
 LABEL org.opencontainers.image.title="VodLabs Recorder" \
       org.opencontainers.image.description="Records live streams; the daemon with its Web UI" \
-      org.opencontainers.image.source="https://github.com/vodlabs-io/recorder" \
-      org.opencontainers.image.url="https://vodlabs.io" \
-      org.opencontainers.image.documentation="https://github.com/vodlabs-io/recorder/blob/main/docs/docker.md" \
+      org.opencontainers.image.source="https://github.com/dariuszim/recorder" \
+      org.opencontainers.image.url="https://github.com/dariuszim/recorder" \
+      org.opencontainers.image.documentation="https://github.com/dariuszim/recorder/blob/main/docs/docker.md" \
       org.opencontainers.image.licenses="PolyForm-Noncommercial-1.0.0" \
       org.opencontainers.image.version="${VERSION}" \
       org.opencontainers.image.revision="${COMMIT}"
 
-COPY --from=builder /out/vlrecd /out/vod /usr/local/bin/
+COPY --from=builder /out/vlrecd /out/vod /out/yt-dlp /usr/local/bin/
+COPY --from=js-runtime /usr/local/bin/bun /usr/local/bin/bun
 COPY --from=builder /rootfs/ /
 
 # VLREC_CONTAINER switches the daemon to its container defaults: the Web UI on

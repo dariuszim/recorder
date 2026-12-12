@@ -10531,3 +10531,7 @@ LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
+
+## Local extraction runtime
+
+The Docker image also includes yt-dlp and Bun. Their third-party license notices are in [yt-dlp.txt](docs/local-third-party/yt-dlp.txt) and [bun.md](docs/local-third-party/bun.md).

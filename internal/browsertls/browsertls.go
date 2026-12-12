@@ -13,11 +13,12 @@ import (
 
 	utls "github.com/refraction-networking/utls"
 
+	"github.com/vodlabs-io/recorder/internal/netguard"
 	"github.com/vodlabs-io/recorder/internal/proxydial"
 )
 
 // hostSuffixes name the hosts that get the browser handshake.
-var hostSuffixes = []string{".mmcdn.com"}
+var hostSuffixes = []string{".mmcdn.com", ".chaturbate.com"}
 
 // helloID is the handshake presented, replaced only by tests.
 var helloID = utls.HelloChrome_Auto
@@ -33,6 +34,21 @@ func Wrap(base http.RoundTripper) http.RoundTripper {
 		base = http.DefaultTransport
 	}
 	return &roundTripper{base: base, browser: newTransport()}
+}
+
+// WrapGuarded also keeps browser-TLS downloads on the public internet. The
+// transport handles CONNECT itself, while netguard validates the selected
+// proxy and supplies the same dial-time guard as other local downloads.
+func WrapGuarded(base http.RoundTripper) http.RoundTripper {
+	t := newTransport()
+	t.DialTLSContext = func(ctx context.Context, network, addr string) (net.Conn, error) {
+		return dialTLSWithGuard(ctx, network, addr, true)
+	}
+	t.Proxy = http.ProxyFromEnvironment
+	guard := netguard.Transport(t)
+	// net/http must not perform CONNECT: it would replace our TLS handshake.
+	t.Proxy = nil
+	return &roundTripper{base: base, browser: guard}
 }
 
 type roundTripper struct {
@@ -51,7 +67,7 @@ func (rt *roundTripper) RoundTrip(req *http.Request) (*http.Response, error) {
 func Matches(host string) bool {
 	host = strings.ToLower(strings.TrimSuffix(host, "."))
 	for _, s := range hostSuffixes {
-		if strings.HasSuffix(host, s) {
+		if host == strings.TrimPrefix(s, ".") || strings.HasSuffix(host, s) {
 			return true
 		}
 	}
@@ -75,6 +91,10 @@ func newTransport() *http.Transport {
 }
 
 func dialTLS(ctx context.Context, network, addr string) (net.Conn, error) {
+	return dialTLSWithGuard(ctx, network, addr, false)
+}
+
+func dialTLSWithGuard(ctx context.Context, network, addr string, guarded bool) (net.Conn, error) {
 	host, _, err := net.SplitHostPort(addr)
 	if err != nil {
 		return nil, err
@@ -88,6 +108,9 @@ func dialTLS(ctx context.Context, network, addr string) (net.Conn, error) {
 		conn, err = pd.DialContext(ctx, network, addr)
 	} else {
 		d := &net.Dialer{Timeout: 30 * time.Second, KeepAlive: 30 * time.Second}
+		if guarded {
+			d.ControlContext = netguard.ControlContext
+		}
 		conn, err = d.DialContext(ctx, network, addr)
 	}
 	if err != nil {

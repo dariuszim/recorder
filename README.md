@@ -1,3 +1,6 @@
+> **Local-only Docker fork:** see [docs/local-fork.md](docs/local-fork.md) for
+> supported platforms, disabled VodLabs connections and Unraid updates.
+
 <p align="center">
   <img src="desktop/icon.png" alt="VodLabs Recorder" width="128" height="128">
 </p>

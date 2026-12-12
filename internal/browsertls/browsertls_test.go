@@ -2,6 +2,7 @@ package browsertls
 
 import (
 	"crypto/tls"
+	"errors"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -10,7 +11,23 @@ import (
 	"testing"
 
 	utls "github.com/refraction-networking/utls"
+	"github.com/vodlabs-io/recorder/internal/netguard"
 )
+
+func TestGuardedBrowserTLSRefusesPrivateAddress(t *testing.T) {
+	srv := httptest.NewTLSServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) {
+		t.Error("guarded browser transport reached loopback")
+	}))
+	defer srv.Close()
+	u, _ := url.Parse(srv.URL)
+	previous := hostSuffixes
+	hostSuffixes = []string{u.Hostname()}
+	defer func() { hostSuffixes = previous }()
+	_, err := (&http.Client{Transport: WrapGuarded(&recordingRT{})}).Get(srv.URL)
+	if !errors.Is(err, netguard.ErrPrivateAddress) {
+		t.Fatalf("got %v, want private-address refusal", err)
+	}
+}
 
 func TestMatches(t *testing.T) {
 	for host, want := range map[string]bool{
@@ -18,7 +35,9 @@ func TestMatches(t *testing.T) {
 		"EDGE1.LIVE.MMCDN.COM.":      true,
 		"thumb.live.mmcdn.com":       true,
 		"mmcdn.com.example.org":      false,
-		"chaturbate.com":             false,
+		"chaturbate.com":             true,
+		"www.chaturbate.com":         true,
+		"chaturbate.com.example.org": false,
 		"notmmcdn.com":               false,
 		"pull-f5-tt02.tiktokcdn.com": false,
 	} {

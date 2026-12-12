@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"strings"
 	"time"
 
 	"github.com/nats-io/nats.go/micro"
@@ -69,6 +70,16 @@ func (s *Service) handlePlatformLoginSet(req micro.Request) {
 	if len(cookies) == 0 && payload.CookieHeader != "" {
 		cookies = platformauth.ParseCookieHeader(payload.CookieHeader)
 	}
+	// Structured browser exports can include cookies for unrelated sites.
+	// A raw Cookie header has no domains and belongs to the chosen platform.
+	scoped := make([]platformauth.Cookie, 0, len(cookies))
+	for _, c := range cookies {
+		if c.Domain != "" && !login.AllowsHost(strings.TrimPrefix(c.Domain, ".")) {
+			continue
+		}
+		scoped = append(scoped, c)
+	}
+	cookies = scoped
 	if len(cookies) == 0 {
 		respond(req, fail(errInvalidArg, "no cookies provided"))
 		return
